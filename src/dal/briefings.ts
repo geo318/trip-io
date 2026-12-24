@@ -8,6 +8,7 @@ import type { EventKind, Severity } from "../domain/watch/event.ts";
 import type { BriefingOffer } from "../domain/watch/interrupt.ts";
 import type { Verdict } from "../domain/watch/judge.ts";
 import { db } from "./client.ts";
+import { stillAffects } from "./matches.ts";
 import { passHeld } from "./passes.ts";
 
 // Stage 6's rows: which trips have a morning today, what there is to tell them,
@@ -120,10 +121,10 @@ export async function briefingBundle(
       AND m.route = 'briefing'
       AND m.delivered_at IS NULL
       AND m.verdict IS NOT NULL
-      -- Over before the stop begins: a road reopened, a spell re-forecast
-      -- away. Telling the traveller tomorrow would be telling them news that
-      -- stopped being true.
-      AND (e.valid_to IS NULL OR e.valid_to > ${now.toISOString()}::timestamptz)
+      -- A road reopened, a spell re-forecast away or moved off the stop.
+      -- Telling the traveller tomorrow would be telling them news that stopped
+      -- being true.
+      AND ${stillAffects(now)}
       AND n.starts_at > ${now.toISOString()}::timestamptz
       AND n.starts_at < ${now.toISOString()}::timestamptz
                         + ${`${LOOKAHEAD_HOURS} hours`}::interval

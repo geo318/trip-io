@@ -37,6 +37,30 @@ const staleAfter = sql`CASE e.kind ${sql.join(
   sql` `,
 )} ELSE 6 END`;
 
+/** The event `e` happens while the traveller is at the stop `n`. */
+const duringStop = sql`
+  tstzrange(e.valid_from, COALESCE(e.valid_to, e.valid_from + interval '1 hour'))
+    && tstzrange(n.starts_at, n.starts_at + n.duration_min * interval '1 minute')`;
+
+/**
+ * Whether the event `e` may still be told to someone at the stop `n`, for every
+ * read that comes after the matcher. A verdict outlives what it was about: the
+ * spell moves off the stop, the traveller moves the stop, or the forecast
+ * drops the rain and the sense loop stops re-reporting it, which leaves the
+ * row as it was with hours still to run. So the matcher's two tests are asked
+ * again, against `now`.
+ *
+ * Staleness is asked of the weather only. A report is observed once and its own
+ * window says when it is over.
+ */
+export const stillAffects = (now: Date) => sql`(
+  (e.valid_to IS NULL OR e.valid_to > ${now.toISOString()}::timestamptz)
+  AND ${duringStop}
+  AND (e.kind NOT LIKE 'weather.%'
+       OR e.observed_at > ${now.toISOString()}::timestamptz
+                          - ${staleAfter} * interval '1 hour')
+)`;
+
 /**
  * `nodeKindsFor(kind)`, the same way: a road event may only meet a transfer.
  * Kinds with no restriction fall through to TRUE.
@@ -89,8 +113,7 @@ const matchable = sql`
     -- A source the traveller muted for this trip is never matched, so it is
     -- never judged and never sent.
     AND NOT (split_part(e.kind, '.', 1) = ANY(w.muted_sources))
-    AND tstzrange(e.valid_from, COALESCE(e.valid_to, e.valid_from + interval '1 hour'))
-     && tstzrange(n.starts_at, n.starts_at + n.duration_min * interval '1 minute')
+    AND ${duringStop}
     AND ${nodeKindAllowed}
     -- A claim from the news that only one outlet has made is not yet a fact
     -- about the world; it waits here, unmatched, for a second.
@@ -499,7 +522,7 @@ export type LiveMatch = {
 
 /**
  * What the judge said still matters to this trip: pairs routed to a push or a
- * briefing whose event has not run out. The trip screens mark the stop they
+ * briefing whose event still affects the stop. The trip screens mark the stop they
  * touch — the only coral a map or an itinerary shows.
  */
 export async function liveMatchesFor(
@@ -510,9 +533,10 @@ export async function liveMatchesFor(
     SELECT m.node_id, e.kind, e.severity, m.route, e.valid_from, e.valid_to, m.judged_at
     FROM event_match m
     JOIN world_event e ON e.id = m.event_id
+    JOIN trip_node n ON n.id = m.node_id
     WHERE m.trip_id = ${tripId}
       AND m.route IN ('interrupt', 'briefing')
-      AND (e.valid_to IS NULL OR e.valid_to > ${now.toISOString()})
+      AND ${stillAffects(now)}
     ORDER BY m.judged_at DESC
   `);
   return rows.rows.map((r) => ({
@@ -556,9 +580,10 @@ export async function liveEventAreas(
     SELECT DISTINCT e.id, e.kind, ST_AsGeoJSON(e.geom::geometry, 5) AS geometry
     FROM event_match m
     JOIN world_event e ON e.id = m.event_id
+    JOIN trip_node n ON n.id = m.node_id
     WHERE m.trip_id = ${tripId}
       AND m.route IN ('interrupt', 'briefing')
-      AND (e.valid_to IS NULL OR e.valid_to > ${now.toISOString()})
+      AND ${stillAffects(now)}
   `);
   return rows.rows.map((r) => ({
     id: r.id as string,
