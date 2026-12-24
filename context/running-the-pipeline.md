@@ -187,7 +187,24 @@ there, in order:
    upload is by hand).
 
 `com.tripio.app` in `app.json` is a placeholder bundle id and package name: change it before the first
-store build, because it cannot be changed after. Until a phone is registered and a trip's
+store build, because it cannot be changed after.
+
+What only the owner can supply before a store build, none of it in the repo:
+
+- **The bundle id and package name**, to replace `com.tripio.app`. Decide them before the Firebase and
+  Apple records below, which are made for one id.
+- **The Expo project id**, from step 1.
+- **`google-services.json`**, from a Firebase project with the final package name, named in `app.json`
+  as `android.googleServicesFile`. Android gets no push token without it.
+- **The art.** `mobile/assets/` still holds the Expo template's icon, the three Android icon layers and
+  the favicon, and the splash screen is given no image. The stores want screenshots as well.
+- **A way to sell further watched trips.** The app gives the free first watch and then says that more
+  are not available in it. Selling them there takes the stores' own billing.
+
+`ios.config.usesNonExemptEncryption` is `false` because the app uses only the system's HTTPS and
+keychain. Look at it again if a dependency that encrypts is added.
+
+Until a phone is registered and a trip's
 watch has `push` among its channels (`PATCH /api/trips/{id}/watch`), every interrupt is sent to the
 briefing as `no-device` or `no-interrupt-channel`. `EXPO_ACCESS_TOKEN` is optional hardening, for
 after "enhanced push security" is enabled on the Expo project.
