@@ -1,7 +1,9 @@
+import { type QueueDepth, queueDepth } from "../dal/jobs.ts";
 import {
   auditStats,
   briefingOpens,
   cohortTrips,
+  emailFailures,
   familyFirstSeen,
   funnelByFamily,
   generationMix,
@@ -129,6 +131,11 @@ export type Dashboard = {
     rejections: { label: string; n: number }[];
     generation: { label: string; n: number }[];
   };
+  queue: {
+    kinds: QueueDepth[];
+    /** Briefing emails of the last week that did not go out, by reason. */
+    emailFailures: Awaited<ReturnType<typeof emailFailures>>;
+  };
   spend: SpendView;
   radius: Awaited<ReturnType<typeof radiusBuckets>>;
   audit: FamilyAudit[];
@@ -164,6 +171,8 @@ export async function loadDashboard(
     pulse,
     audits,
     firstSeen,
+    queueKinds,
+    unsent,
   ] = await Promise.all([
     cohortTrips(operators, now),
     interventionOutcomes(operators),
@@ -180,6 +189,8 @@ export async function loadDashboard(
     pipelinePulse(),
     auditStats(),
     familyFirstSeen(),
+    queueDepth(),
+    emailFailures(),
   ]);
 
   const started = trips.filter((t) => t.elapsedDays > 0);
@@ -419,6 +430,7 @@ export async function loadDashboard(
       rejections,
       generation,
     },
+    queue: { kinds: queueKinds, emailFailures: unsent },
     spend: {
       windowDays: SPEND_WINDOW_DAYS,
       purposes: [...byPurpose.values()],

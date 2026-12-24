@@ -418,6 +418,24 @@ export async function pipelinePulse(): Promise<PipelinePulse> {
   };
 }
 
+/** Briefings of the last seven days whose email was wanted and has not gone out. */
+export async function emailFailures(): Promise<
+  { error: string; n: number; lastAt: string }[]
+> {
+  const rows = await db.execute(sql`
+    SELECT email_error, count(*)::int AS n, max(composed_at) AS last_at
+    FROM briefing
+    WHERE composed_at > now() - interval '7 days'
+      AND email_error IS NOT NULL AND email_sent_at IS NULL
+    GROUP BY 1 ORDER BY n DESC
+  `);
+  return rows.rows.map((r) => ({
+    error: r.email_error as string,
+    n: int(r.n),
+    lastAt: new Date(r.last_at as string).toISOString(),
+  }));
+}
+
 // ---------------------------------------------------------------------------
 // The audit
 

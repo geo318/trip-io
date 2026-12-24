@@ -163,21 +163,43 @@ export async function fail(id: string, error: string): Promise<void> {
   `);
 }
 
-export type QueueDepth = { kind: string; due: number; failed: number };
+export type QueueDepth = {
+  kind: string;
+  /** Not finished, whether due yet or backing off from a failure. */
+  waiting: number;
+  due: number;
+  /** When the longest-waiting due job was posted. Null with none due. */
+  oldestDueAt: string | null;
+  /** Given up on in the last seven days. */
+  dead: number;
+};
 
-/** What the drain is behind on. Read by the Phase 9 dashboard, and by you. */
+/** What the drain is behind on, and what it gave up on. Read by /ops, and by you. */
 export async function queueDepth(): Promise<QueueDepth[]> {
   const rows = await db.execute(sql`
-    SELECT kind,
-           count(*) FILTER (WHERE completed_at IS NULL)::int AS due,
-           count(*) FILTER (WHERE completed_at IS NOT NULL AND error IS NOT NULL)::int AS failed
-    FROM job
-    GROUP BY kind ORDER BY kind
+    SELECT * FROM (
+      SELECT kind,
+             count(*) FILTER (WHERE completed_at IS NULL)::int AS waiting,
+             count(*) FILTER (WHERE completed_at IS NULL AND run_after <= now())::int AS due,
+             min(created_at) FILTER (WHERE completed_at IS NULL AND run_after <= now()) AS oldest_due_at,
+             -- Finishing clears the error, so one that is left is a job that
+             -- never finished.
+             count(*) FILTER (WHERE completed_at > now() - interval '7 days'
+                                AND error IS NOT NULL)::int AS dead
+      FROM job
+      GROUP BY kind
+    ) k
+    WHERE waiting > 0 OR dead > 0
+    ORDER BY kind
   `);
   return rows.rows.map((r) => ({
     kind: r.kind as string,
+    waiting: r.waiting as number,
     due: r.due as number,
-    failed: r.failed as number,
+    oldestDueAt: r.oldest_due_at
+      ? new Date(r.oldest_due_at as string).toISOString()
+      : null,
+    dead: r.dead as number,
   }));
 }
 
