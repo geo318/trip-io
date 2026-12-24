@@ -186,7 +186,8 @@ function StopEditor({
 
   const pushes = preview?.pushed.length ?? 0;
   const baseOps: PatchOp[] = [
-    ...(moved
+    // Built as it renders, so a time that is not one yet must not reach it.
+    ...(moved && valid
       ? [
           {
             op: "replace" as const,
