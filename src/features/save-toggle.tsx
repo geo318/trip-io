@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { apiClient } from "@/lib/hono-client";
 import { cx } from "@/ui/cx";
 import { Icon } from "@/ui/icon";
+import { attempt } from "./attempt";
 
 /**
  * Keep a place for later. Drawn in ink, not periwinkle: saving is the
@@ -35,11 +36,14 @@ export function SaveToggle({
     if (!placeId) return;
     start(async () => {
       const param = { param: { placeId } };
-      const res = next
-        ? await apiClient.api.saved.places[":placeId"].$put(param)
-        : await apiClient.api.saved.places[":placeId"].$delete(param);
+      const place = apiClient.api.saved.places[":placeId"];
+      const res = await attempt<Response>(() =>
+        next ? place.$put(param) : place.$delete(param),
+      );
+      // The bookmark goes back to what is saved: it is the only state it has.
+      if (!res) return setSaved(!next);
       // requireSession answers 401 before the typed handlers are reached.
-      if ((res.status as number) === 401) {
+      if (res.status === 401) {
         setSaved(!next);
         router.push(
           `/sign-in?next=${encodeURIComponent(window.location.pathname)}`,

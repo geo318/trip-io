@@ -13,6 +13,7 @@ import { cx } from "@/ui/cx";
 import { TextField } from "@/ui/field";
 import { Icon } from "@/ui/icon";
 import { Eyebrow, Num } from "@/ui/text";
+import { attempt, UNREACHED } from "./attempt";
 import type { Gap, ProblemView } from "./day-timing";
 import { CheckpointRow } from "./itinerary";
 import { UndoButton } from "./trip-actions";
@@ -79,10 +80,14 @@ function usePatch(tripId: string, head: string | null) {
   const send = (intent: string, ops: PatchOp[], done?: () => void) =>
     start(async () => {
       setError(null);
-      const res = await apiClient.api.trips[":id"].patches.$post({
-        param: { id: tripId },
-        json: { parentId: head, intent, ops: ops as never },
-      });
+      const res = await attempt(() =>
+        apiClient.api.trips[":id"].patches.$post({
+          param: { id: tripId },
+          json: { parentId: head, intent, ops: ops as never },
+        }),
+      );
+      // Not read again either: offline, that would replace the page.
+      if (!res) return setError(UNREACHED);
       if (res.ok) {
         done?.();
       } else {

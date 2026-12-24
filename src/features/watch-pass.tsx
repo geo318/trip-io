@@ -10,6 +10,7 @@ import { Card } from "@/ui/card";
 import { Dot } from "@/ui/dot";
 import { Icon } from "@/ui/icon";
 import { Eyebrow, Num, Prose, Title } from "@/ui/text";
+import { attempt, UNREACHED } from "./attempt";
 
 /**
  * Whether this trip is watched, and the one action that makes it so: the free
@@ -32,14 +33,12 @@ export function WatchPassCard({
   const act = (kind: "free" | "paid") =>
     start(async () => {
       setError(null);
-      const res =
-        kind === "free"
-          ? await apiClient.api.trips[":id"].pass.$post({
-              param: { id: tripId },
-            })
-          : await apiClient.api.trips[":id"].pass.checkout.$post({
-              param: { id: tripId },
-            });
+      const { pass } = apiClient.api.trips[":id"];
+      const param = { param: { id: tripId } };
+      const res = await attempt<Response>(() =>
+        kind === "free" ? pass.$post(param) : pass.checkout.$post(param),
+      );
+      if (!res) return setError(UNREACHED);
       if (!res.ok) setError("That didn’t go through. Try again in a moment.");
       router.refresh();
     });
