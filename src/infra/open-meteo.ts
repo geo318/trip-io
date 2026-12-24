@@ -62,15 +62,34 @@ function toSeries(body: Response): HourlySeries {
   };
 }
 
+/** Long enough for a slow answer, short enough that one point cannot hold a sense run. */
+const TIMEOUT_MS = 10_000;
+
+/** What an error answer says went wrong, when it is Open-Meteo's own JSON. */
+const reasonIn = (text: string): string | undefined => {
+  try {
+    return (JSON.parse(text) as Response).reason;
+  } catch {
+    return undefined;
+  }
+};
+
 async function get(url: URL): Promise<Response> {
   const response = await fetch(url, {
     headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  const body = (await response.json()) as Response;
-  if (!response.ok || body.error) {
+  // The status before the body: a gateway's 502 is an HTML page, and parsing
+  // it first would report a syntax error instead of the outage.
+  if (!response.ok) {
+    const reason = reasonIn(await response.text().catch(() => ""));
     throw new Error(
-      `open-meteo ${response.status}: ${body.reason ?? response.statusText}`,
+      `open-meteo ${response.status}: ${reason ?? response.statusText}`,
     );
+  }
+  const body = (await response.json()) as Response;
+  if (body.error) {
+    throw new Error(`open-meteo ${response.status}: ${body.reason ?? "error"}`);
   }
   return body;
 }
