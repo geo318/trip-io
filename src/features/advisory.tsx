@@ -1,6 +1,7 @@
 import type { Advisory, Opportunity } from "@/data/trip";
 import { Button, ButtonLink, QuietAction } from "@/ui/button";
 import { Divider, EvidenceRow, Panel } from "@/ui/card";
+import { cx } from "@/ui/cx";
 import { Dot } from "@/ui/dot";
 import { Icon } from "@/ui/icon";
 import { Display, Eyebrow, Num, Prose, Title } from "@/ui/text";
@@ -104,6 +105,28 @@ export function OpportunityCard({
   );
 }
 
+/** The all-clear's tick, or a plain mark where nothing is checked yet. */
+export function CalmMark({ watched }: { watched: boolean }) {
+  return (
+    <span
+      className={cx(
+        "flex size-[26px] shrink-0 items-center justify-center rounded-full",
+        watched ? "bg-ok-tint text-ok" : "bg-fill text-ink-faint",
+      )}
+    >
+      <Icon name={watched ? "check" : "info"} size={14} strokeWidth={2.2} />
+    </span>
+  );
+}
+
+export function CalmEyebrow({ watched }: { watched: boolean }) {
+  return watched ? (
+    <Eyebrow tone="ok">Nothing needs your attention</Eyebrow>
+  ) : (
+    <Eyebrow>Not watching yet</Eyebrow>
+  );
+}
+
 /**
  * The calm state — what most days look like. It has to read as deliberate
  * rather than broken, so it states what was checked, when, and promises to
@@ -117,6 +140,7 @@ export function AllClearCard({
   note = "I have checked everything on your route since 06:00 and found nothing that changes your day. I will interrupt you if that stops being true.",
   nextSweep,
   watchHref,
+  watched = true,
   className,
 }: {
   sources: Array<{ name: string; tone: "ok" | "idle"; status: string }>;
@@ -124,17 +148,17 @@ export function AllClearCard({
   note?: string;
   nextSweep: string;
   watchHref: string;
+  /** False when nothing is checked yet: then this is not an all-clear. */
+  watched?: boolean;
   className?: string;
 }) {
   return (
     <Panel className={`overflow-hidden ${className ?? ""}`}>
       <details className="group">
         <summary className="flex cursor-pointer list-none items-center gap-2.5 px-4 py-3 marker:hidden hover:bg-canvas [&::-webkit-details-marker]:hidden">
-          <span className="flex size-[26px] shrink-0 items-center justify-center rounded-full bg-ok-tint text-ok">
-            <Icon name="check" size={14} strokeWidth={2.2} />
-          </span>
+          <CalmMark watched={watched} />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <Eyebrow tone="ok">Nothing needs your attention</Eyebrow>
+            <CalmEyebrow watched={watched} />
             <Title className="truncate text-[15px]">{headline}</Title>
           </div>
           <Icon

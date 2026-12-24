@@ -222,16 +222,19 @@ async function realView(
     askTripId: trip.id,
     initialQuestion: ask,
     offer: offer.kind === "watched" ? null : offer,
-    nextSweep: screen.watch
+    nextSweep: screen.watched
       ? "The weather is checked every hour"
       : "Watching starts once the trip has stops",
-    calmHeadline:
-      day.state === "today"
+    // Paid for but not watched means no stops yet; without a pass the offer
+    // stands in this card's place.
+    calmHeadline: !screen.watched
+      ? "Nothing to watch yet"
+      : day.state === "today"
         ? "Today is going to plan"
         : day.state === "past"
           ? "This day is behind you"
           : "Nothing changes this day yet",
-    calmNote: !screen.watch
+    calmNote: !screen.watched
       ? "Add stops and I will start watching the weather and roads around them."
       : screen.lastCheck
         ? `${screen.alerts.checks.toLocaleString("en-GB")} checks on your route, the last ${checked}: nothing changes your plan. I will interrupt you if that stops being true.`

@@ -124,11 +124,14 @@ export function useOnline(): boolean {
 /** The watch layer, paused: what it can no longer see, and since when. */
 function PausedPanel({
   since,
+  watched,
   sources,
   onDismiss,
   className,
 }: {
   since: string;
+  /** A trip nobody watches has no watch to pause: only the connection is gone. */
+  watched: boolean;
   sources: { name: string; seen: string }[];
   onDismiss: () => void;
   className?: string;
@@ -138,15 +141,17 @@ function PausedPanel({
       <div className="flex flex-col gap-3 px-4 pb-3.5 pt-[18px]">
         <div className="flex items-center gap-2.5">
           <Icon name="offline" size={17} className="text-ink-faint" />
-          <Eyebrow>Watch layer paused</Eyebrow>
+          <Eyebrow>{watched ? "Watch layer paused" : "Offline"}</Eyebrow>
         </div>
         <Headline className="text-[20px]">
-          I stopped watching at {since}
+          {watched
+            ? `I stopped watching at ${since}`
+            : `No connection since ${since}`}
         </Headline>
         <Prose>
-          No connection. Your itinerary is all here, but I cannot see weather,
-          roads or transport until you are back online — so treat everything
-          below as last known, not current.
+          {watched
+            ? "No connection. Your itinerary is all here, but I cannot see weather, roads or transport until you are back online — so treat everything below as last known, not current."
+            : "Your itinerary is all here, as it was when this page loaded."}
         </Prose>
         <div className="flex gap-2.5">
           <Button
@@ -162,8 +167,13 @@ function PausedPanel({
           </Button>
         </div>
       </div>
-      <Divider />
-      <div className="flex flex-col px-4 pb-3.5 pt-3">
+      {sources.length > 0 ? <Divider /> : null}
+      <div
+        className={cx(
+          "flex flex-col px-4",
+          sources.length > 0 && "pb-3.5 pt-3",
+        )}
+      >
         {sources.map(({ name, seen }, i) => (
           <div
             key={name}
@@ -191,12 +201,14 @@ export function ConnectionSwitch({
   children,
   sources,
   forceOffline = false,
+  watched = true,
   className,
 }: {
   children: React.ReactNode;
   sources: { name: string; seen: string }[];
   /** The reference render's `?state=paused`, without going offline. */
   forceOffline?: boolean;
+  watched?: boolean;
   className?: string;
 }) {
   const isOnline = useOnline() && !forceOffline;
@@ -223,6 +235,7 @@ export function ConnectionSwitch({
   return (
     <PausedPanel
       since={since}
+      watched={watched}
       sources={sources}
       onDismiss={() => setDismissed(true)}
       className={className}

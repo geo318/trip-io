@@ -226,8 +226,11 @@ function RightColumn({ view }: { view: OverviewView }) {
       {view.opportunity ? (
         <OpportunityCard opportunity={view.opportunity} />
       ) : null}
-      {state === "calm" ? (
+      {/* Nothing has been checked on a trip that is not watched: the offer
+          above says so, and an all-clear under it would not be true. */}
+      {state === "calm" && !view.offer ? (
         <AllClearCard
+          watched={trip.watched}
           sources={trip.sources.map((s) => ({
             name: s.name,
             tone: s.tone === "ok" ? "ok" : "idle",
@@ -256,6 +259,7 @@ export function ActiveTripDesktop({ view }: { view: OverviewView }) {
           <ConnectionSwitch
             sources={view.pausedSources}
             forceOffline={view.forcePaused}
+            watched={view.trip.watched}
           >
             <RightColumn view={view} />
           </ConnectionSwitch>
