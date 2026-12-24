@@ -84,6 +84,11 @@ export type Trip = {
   dayCount: number;
   currentDay: number;
   sourceCount: number;
+  /**
+   * Whether anything is checking this trip. A screen says "watching", or that
+   * all is clear, only when this is true.
+   */
+  watched: boolean;
   lastCheck: string;
   days: Day[];
   sources: Source[];
@@ -448,6 +453,7 @@ export const georgia: Trip = {
   dayCount: 7,
   currentDay: 3,
   sourceCount: 12,
+  watched: true,
   lastCheck: "4 minutes ago",
   days: georgiaDays,
   sources: [

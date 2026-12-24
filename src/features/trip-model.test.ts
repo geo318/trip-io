@@ -16,6 +16,7 @@ import {
   centroid,
   changeRows,
   dateRange,
+  detectorStrip,
   mapStops,
   overviewStops,
   partyLine,
@@ -49,6 +50,7 @@ function screen(patch: Partial<TripScreen> = {}): TripScreen {
     alerts: { title: "", alerts: [], told: 0, applied: 0, kept: 0, checks: 0 },
     history: [],
     watch: null,
+    watched: false,
     lastCheck: null,
     before: null,
     ...patch,
@@ -110,6 +112,24 @@ describe("tripModel", () => {
     assert.equal(conflicted[0].conflict, "Weather · rain 15:30–19:00");
     assert.deepEqual(today.watch, { tone: "alert", label: "1 to check" });
     assert.ok(mapStops(today).find((s) => s.id === N.hike)?.disrupted);
+  });
+
+  test("a trip with settings but no pass is never said to be watched", () => {
+    const watch = { tripId: "t" } as TripScreen["watch"];
+    const unwatched = screen({ watch, watched: false });
+    const trip = tripModel(unwatched, noon);
+    assert.equal(trip.watched, false);
+    assert.deepEqual(trip.days[2].watch, { tone: "idle", label: "Planned" });
+    assert.ok(trip.sources.every((s) => s.tone === "idle"));
+    assert.equal(trip.sources[0].status, "Not watched yet");
+    assert.ok(detectorStrip(unwatched).every((d) => d.tone === "idle"));
+
+    const watched = screen({ watch, watched: true });
+    const same = tripModel(watched, noon);
+    assert.equal(same.watched, true);
+    assert.deepEqual(same.days[2].watch, { tone: "ok", label: "Watching" });
+    assert.equal(same.sources[0].tone, "ok");
+    assert.ok(detectorStrip(watched).every((d) => d.tone === "ok"));
   });
 
   test("map stops carry the node's position and drop meal prefixes", () => {

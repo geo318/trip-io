@@ -41,7 +41,7 @@ async function heroFor(
     name,
     tone: screen.matches.some((m) => m.kind.startsWith(prefix))
       ? ("alert" as const)
-      : screen.watch
+      : screen.watched
         ? ("ok" as const)
         : ("idle" as const),
   });
