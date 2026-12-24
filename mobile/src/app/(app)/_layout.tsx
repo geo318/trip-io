@@ -1,6 +1,8 @@
 import * as Notifications from "expo-notifications";
 import { Stack, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
+import { AppState } from "react-native";
+import { onForeground } from "~/foreground";
 import {
   pushAsked,
   pushState,
@@ -47,6 +49,11 @@ export default function AppLayout() {
         router.push("/push");
       }
     })().catch(() => undefined);
+    // Back from the background, only the first of those: permission may have
+    // been given in Settings, or the last registration may have failed.
+    return onForeground(AppState, () => {
+      registerForPush(false).catch(() => undefined);
+    });
   }, [router]);
 
   return (
