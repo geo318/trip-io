@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { apiClient } from "@/lib/hono-client";
+import { signInTo } from "@/lib/safe-next";
 import { cx } from "@/ui/cx";
 import { Icon } from "@/ui/icon";
 import { attempt } from "./attempt";
@@ -52,9 +53,7 @@ export function SaveToggle({
       // requireSession answers 401 before the typed handlers are reached.
       if (res.status === 401) {
         setSaved(!next);
-        router.push(
-          `/sign-in?next=${encodeURIComponent(window.location.pathname)}`,
-        );
+        router.push(signInTo(window.location.pathname));
         return;
       }
       if (!res.ok) setSaved(!next);

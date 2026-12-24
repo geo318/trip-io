@@ -20,3 +20,7 @@ export function safeNext(next: string | undefined): string {
     return "/";
   }
 }
+
+/** The sign-in page, coming back to `path` after. */
+export const signInTo = (path: string): string =>
+  `/sign-in?next=${encodeURIComponent(path)}`;

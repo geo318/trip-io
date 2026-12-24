@@ -93,7 +93,10 @@ export async function loadPlaceView(
     return { kind: "fixture", trip: fixture, day, checkpoint };
   }
 
-  const { screen, trip, userId } = await loadTrip(tripId);
+  const { screen, trip, userId } = await loadTrip(
+    tripId,
+    `/trips/${tripId}/place/${placeId}`,
+  );
   const day = trip.days.find((d) =>
     d.checkpoints.some((c) => c.id === placeId),
   );

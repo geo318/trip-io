@@ -64,7 +64,9 @@ export default async function PushPage({
 
   // The canvas trip shows the examples; a real one shows what it was sent.
   const fixture = getTrip(tripId);
-  const real = fixture ? null : await loadTrip(tripId);
+  const real = fixture
+    ? null
+    : await loadTrip(tripId, `/trips/${tripId}/watch/push`);
   const trip = fixture ?? (real?.trip as NonNullable<typeof real>["trip"]);
   const now = new Date();
   const sent: Notification[] = (real?.screen.alerts.alerts ?? [])

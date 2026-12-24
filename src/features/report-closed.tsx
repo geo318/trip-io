@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { apiClient } from "@/lib/hono-client";
+import { signInTo } from "@/lib/safe-next";
 import { Eyebrow } from "@/ui/text";
 import { attempt, UNREACHED } from "./attempt";
 
@@ -53,9 +54,7 @@ export function ReportClosed({
       );
       if (!res) return setAnswer({ kind: "failed", message: UNREACHED });
       if ((res.status as number) === 401) {
-        router.push(
-          `/sign-in?next=${encodeURIComponent(window.location.pathname)}`,
-        );
+        router.push(signInTo(window.location.pathname));
         return;
       }
       const body = (await res.json().catch(() => null)) as {

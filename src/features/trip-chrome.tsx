@@ -81,11 +81,15 @@ async function Bars({
   load,
   part,
 }: {
-  load: () => Promise<Trip>;
+  load: () => Promise<Trip | null>;
   part: "top" | "bottom";
 }) {
   const trip = await load();
-  return part === "top" ? <BarBody trip={trip} /> : <TabBar tripId={trip.id} />;
+  return part === "top" ? (
+    <BarBody trip={trip} />
+  ) : (
+    <TabBar tripId={trip?.id ?? null} />
+  );
 }
 
 export function TripChrome({
@@ -93,8 +97,11 @@ export function TripChrome({
   children,
   className,
 }: {
-  /** The trip, as the header shows it: read inside the bars' own boundary. */
-  load: () => Promise<Trip>;
+  /**
+   * The trip, as the header shows it: read inside the bars' own boundary. Null
+   * while its screen is sending a signed-out visitor to sign in.
+   */
+  load: () => Promise<Trip | null>;
   children: React.ReactNode;
   className?: string;
 }) {

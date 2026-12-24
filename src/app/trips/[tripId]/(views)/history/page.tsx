@@ -38,7 +38,7 @@ export default async function HistoryPage({
   // The canvas trip has no log to show.
   if (getTrip(tripId)) notFound();
 
-  const { screen, trip } = await loadTrip(tripId);
+  const { screen, trip } = await loadTrip(tripId, `/trips/${tripId}/history`);
   const now = new Date();
   const [head, ...older] = screen.history;
 

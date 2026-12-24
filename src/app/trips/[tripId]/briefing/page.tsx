@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { briefingPage } from "@/bll/briefing.ts";
 import { accessTrip } from "@/bll/trip-document.ts";
 import { offerFor } from "@/bll/watch-pass";
@@ -9,6 +9,7 @@ import { BriefingScreen } from "@/features/briefing";
 import { BriefingOpened } from "@/features/briefing-opened";
 import { dayHref } from "@/features/trip-links";
 import { getAuth } from "@/infra/auth.ts";
+import { signInTo } from "@/lib/safe-next";
 import type { Tone } from "@/ui/cx";
 
 export const metadata: Metadata = { title: "Your briefing" };
@@ -89,7 +90,7 @@ export default async function BriefingPage({
   }
 
   const session = await getAuth().api.getSession({ headers: await headers() });
-  if (!session) notFound();
+  if (!session) redirect(signInTo(`/trips/${tripId}/briefing`));
 
   const access = await accessTrip(tripId, session.user.id);
   if (!access.ok) notFound();
