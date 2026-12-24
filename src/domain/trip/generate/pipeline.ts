@@ -1,5 +1,6 @@
 import { destination, destinationName } from "../../catalogue/destinations.ts";
 import type { LonLat } from "../../geo.ts";
+import { plural } from "../../plural.ts";
 import { dayKey, type TripDoc, type TripHeader } from "../document.ts";
 import { CIVIL, sunWindow } from "../sun.ts";
 import type { TravelEstimator } from "../travel.ts";
@@ -201,7 +202,7 @@ export const endpointOf = (
 export function tripHeader(c: Constraints): TripHeader {
   const last = addDays(c.startDate, c.days - 1);
   return {
-    title: `${c.days} days in Georgia`,
+    title: `${plural(c.days, "day")} in Georgia`,
     startsAt: new Date(`${c.startDate}T00:00:00+04:00`).toISOString(),
     endsAt: new Date(`${last}T23:59:00+04:00`).toISOString(),
     party: c.party,

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { buildState } from "@/bll/trip-generation";
 import { destinationName } from "@/domain/catalogue/destinations";
+import { plural } from "@/domain/plural";
 import {
   type Constraints,
   constraints as constraintsSchema,
@@ -276,7 +277,7 @@ export default async function BuildingPage({
   const people = wanted.party.adults + wanted.party.children;
   const steps: BuildStep[] = [
     {
-      title: `Shaping ${wanted.days} days around ${areas}`,
+      title: `Shaping ${plural(wanted.days, "day")} around ${areas}`,
       note: `${wanted.pace[0].toUpperCase()}${wanted.pace.slice(1)} pace, driving days kept short`,
     },
     {
@@ -320,7 +321,8 @@ export default async function BuildingPage({
               <Eyebrow tone="agent">Building your trip</Eyebrow>
             </div>
             <Display className="text-[26px] lg:text-[29px]">
-              {WORDS[wanted.days] ?? wanted.days} days in Georgia,
+              {WORDS[wanted.days] ?? wanted.days}{" "}
+              {wanted.days === 1 ? "day" : "days"} in Georgia,
               <br />
               {areas}
             </Display>

@@ -5,6 +5,7 @@ import {
   unreachable,
 } from "../../catalogue/destinations.ts";
 import { haversineM } from "../../geo.ts";
+import { plural } from "../../plural.ts";
 import { straightLineTravel } from "../travel.ts";
 import { type Constraints, routeOf } from "./constraints.ts";
 import { addDays } from "./schedule.ts";
@@ -73,8 +74,6 @@ const hours = (min: number) => {
   const h = Math.round(min / 30) / 2;
   return `${Number.isInteger(h) ? h : `${Math.floor(h)}½`} h`;
 };
-const plural = (n: number, one: string, many = `${one}s`) =>
-  `${n} ${n === 1 ? one : many}`;
 const MONTH_NAMES = [
   "January",
   "February",

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { georgiaRoad, type RecordedRoad } from "@/data/georgia-road";
 import { georgiaMapStops, getTrip, type Trip, todayWeather } from "@/data/trip";
+import { plural } from "@/domain/plural";
 import { dayKey } from "@/domain/trip/document";
 import { DayAccordion, type DayRow } from "@/features/day-accordion";
 import { DayEditor } from "@/features/day-editor";
@@ -63,7 +64,7 @@ function WholeTrip({
 }) {
   return (
     <WholeTripShell
-      eyebrow={`${trip.dates} · ${trip.dayCount} days · ${trip.party}`}
+      eyebrow={`${trip.dates} · ${plural(trip.dayCount, "day")} · ${trip.party}`}
       stats={stats}
       totals={totals}
       map={
