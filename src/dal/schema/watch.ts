@@ -8,6 +8,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   real,
   text,
   timestamp,
@@ -55,6 +56,24 @@ export const worldEvent = pgTable(
     // Temporal half: only events whose validity window is still open.
     index("world_event_validity_idx").on(t.validFrom, t.validTo),
   ],
+);
+
+// When each part of the watch last worked: a sense of one source, and a run of
+// the matcher. "Found nothing" and "did not look" leave the same empty
+// `world_event`, so an all-clear cannot be read off the events; it is read off
+// this. Only successes are written: a row that is old, or missing, means the
+// thing has not been checked.
+export const watchCheck = pgTable(
+  "watch_check",
+  {
+    // What was asked: "open-meteo", a feed by its id, "georoad", or "match".
+    source: text("source").notNull(),
+    // The region's slug, for a source that is asked region by region. Empty for
+    // the source as a whole.
+    region: text("region").notNull().default(""),
+    succeededAt: timestamp("succeeded_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.source, t.region] })],
 );
 
 // One watch per trip; `trip_id` is the primary key rather than a synthetic id.

@@ -176,6 +176,13 @@
       "when": 1796407539306,
       "tag": "0024_priority_tour",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798145900118,
+      "tag": "0025_watch_check",
+      "breakpoints": true
     }
   ]
 }
