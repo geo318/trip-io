@@ -553,6 +553,17 @@ export function DayEditor({
   const { send, pending, error } = usePatch(tripId, head);
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(openAdd);
+  const [lookFor, setLookFor] = useState(initialQuery);
+
+  // "Add to trip" may land on a tab that is already mounted from an earlier
+  // visit, so the address is read each time it changes or the tab is shown
+  // again, not only as the editor is first made. It only ever opens the panel:
+  // a plain visit leaves one that is open, and what is typed in it, alone.
+  useEffect(() => {
+    if (!openAdd) return;
+    setAdding(true);
+    setLookFor(initialQuery);
+  }, [openAdd, initialQuery]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -667,10 +678,12 @@ export function DayEditor({
 
       {adding ? (
         <AddStop
+          // Another place to look for is another search, not an edit of this one.
+          key={lookFor ?? ""}
           date={date}
           near={near}
           stops={stops}
-          initialQuery={initialQuery}
+          initialQuery={lookFor}
           pending={pending}
           onClose={() => setAdding(false)}
           onAdd={(hit, kind, time, minutes, drive) => {
