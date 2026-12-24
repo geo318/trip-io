@@ -5,6 +5,7 @@ import {
   type SenseRegion,
   upsertEvent,
 } from "../dal/events.ts";
+import { inParallel } from "../domain/in-parallel.ts";
 import { dedupeKey, severityRank } from "../domain/watch/event.ts";
 import {
   DEFAULT_HORIZON_HOURS,
@@ -49,6 +50,12 @@ export type SenseReport = {
  * the size of the weather rather than the size of the year.
  */
 export const EVENT_RETENTION_DAYS = 30;
+
+/**
+ * Regions asked about at once. One at a time, a slow provider and sixty regions
+ * would outlast the function; all at once would meet its rate limit.
+ */
+const REGIONS_AT_ONCE = 5;
 
 export type SenseDeps = {
   forecast?: Forecaster;
@@ -103,23 +110,23 @@ export async function senseWeather(deps: SenseDeps = {}): Promise<SenseReport> {
   const observedAt = (deps.now?.() ?? new Date()).toISOString();
 
   const regions = await regionsToSense(horizonHours);
-  const byRegion: RegionReport[] = [];
-
-  for (const region of regions) {
-    try {
-      byRegion.push(
-        await senseRegion(region, forecast, horizonHours, observedAt),
-      );
-    } catch (error) {
-      byRegion.push({
-        region: region.slug,
-        trips: region.trips,
-        events: 0,
-        escalated: 0,
-        error: (error as Error).message,
-      });
-    }
-  }
+  const byRegion = await inParallel(
+    regions,
+    REGIONS_AT_ONCE,
+    async (region): Promise<RegionReport> => {
+      try {
+        return await senseRegion(region, forecast, horizonHours, observedAt);
+      } catch (error) {
+        return {
+          region: region.slug,
+          trips: region.trips,
+          events: 0,
+          escalated: 0,
+          error: (error as Error).message,
+        };
+      }
+    },
+  );
 
   // Housekeeping belongs to the loop that creates the rows. Events an
   // intervention cites are kept whatever their age (src/dal/events.ts).
