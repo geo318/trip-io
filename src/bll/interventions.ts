@@ -7,9 +7,11 @@ import {
   recordOutcome,
   sweepIgnored,
 } from "../dal/interventions.ts";
+import { pruneJobs } from "../dal/jobs.ts";
 import { placeNames } from "../dal/places.ts";
 import { loadTrip, lockTrip, patchParent } from "../dal/trips.ts";
 import { withTransaction } from "../dal/tx.ts";
+import { pruneUsage } from "../dal/usage.ts";
 import { lockWatch, saveWatchSettings } from "../dal/watches.ts";
 import { placeIdsOf, type TripDoc } from "../domain/trip/document.ts";
 import { at, kindLabel } from "../domain/watch/briefing.ts";
@@ -278,14 +280,29 @@ export async function answerIntervention(
   });
 }
 
-/** The hourly sweep: silence past expiry becomes `ignored`. */
-export async function sweepOutcomes(): Promise<{
+/**
+ * How long a finished job and a spent usage window are kept. Longer than the
+ * longest window any limit counts in (a week, src/bll/tripadvisor-listings.ts),
+ * or pruning would hand the limit back.
+ */
+const KEEP_DAYS = 14;
+
+/**
+ * The hourly sweep: silence past expiry becomes `ignored`. The queue's and the
+ * usage counters' old rows go in the same pass, because it is the one hourly
+ * run that is only a sweep.
+ */
+export async function sweepOutcomes(now: Date = new Date()): Promise<{
   ignored: number;
+  prunedJobs: number;
   ms: number;
 }> {
   const started = Date.now();
   const ignored = await sweepIgnored();
-  return { ignored, ms: Date.now() - started };
+  const before = new Date(+now - KEEP_DAYS * 86_400_000);
+  const prunedJobs = await pruneJobs(before);
+  await pruneUsage(before);
+  return { ignored, prunedJobs, ms: Date.now() - started };
 }
 
 // ---------------------------------------------------------------------------

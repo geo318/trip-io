@@ -180,3 +180,17 @@ export async function queueDepth(): Promise<QueueDepth[]> {
     failed: r.failed as number,
   }));
 }
+
+/**
+ * Forget jobs that finished long enough ago that nobody will ask. Dead ones are
+ * kept: the error is the only record of what the pipeline could not do.
+ */
+export async function pruneJobs(olderThan: Date): Promise<number> {
+  const rows = await db.execute(sql`
+    DELETE FROM job
+    WHERE completed_at < ${olderThan.toISOString()}::timestamptz
+      AND error IS NULL
+    RETURNING id
+  `);
+  return rows.rows.length;
+}

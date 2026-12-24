@@ -9,7 +9,7 @@ import {
 // Counters for spend limits, one row per limit and time window. Shared by every
 // serverless instance because it lives in the database: a limit held in one
 // instance's memory is a limit per instance. Rows past their window are dead
-// weight and are pruned as new ones are written (src/dal/usage.ts).
+// weight and are pruned by the hourly sweep (src/bll/interventions.ts).
 export const usageWindow = pgTable(
   "usage_window",
   {
