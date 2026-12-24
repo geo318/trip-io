@@ -119,6 +119,21 @@ function read(doc: TripDoc, t: Target): unknown {
   }
 }
 
+/** A two-week trip holds about a hundred stops; past this is not a trip. */
+export const MAX_NODES = 500;
+/** `party` and `prefs` hold whatever a client sends, and both reach a model's prompt. */
+const MAX_HEADER_JSON = 4_000;
+const MAX_BUDGET = 200;
+
+/**
+ * Whether a trip header is small enough to keep. Asked where one is written,
+ * not in `tripHeader` itself, which also reads the rows already stored.
+ */
+export const headerFits = (trip: TripHeader): boolean =>
+  trip.budget.length <= MAX_BUDGET &&
+  JSON.stringify(trip.party).length <= MAX_HEADER_JSON &&
+  JSON.stringify(trip.prefs).length <= MAX_HEADER_JSON;
+
 /**
  * Applies already-parsed ops (see `patchOps`) to a copy of the document. Pure:
  * the input is never mutated. Every node and trip header an op touched is
@@ -210,6 +225,16 @@ export function applyOps(doc: TripDoc, ops: readonly PatchOp[]): Applied {
       throw new PatchError("invalid", "/trip", parsed.error.issues[0].message);
     }
     next.trip = parsed.data as TripHeader;
+    if (!headerFits(next.trip)) {
+      throw new PatchError(
+        "invalid",
+        "/trip",
+        "the trip's details are too long",
+      );
+    }
+  }
+  if (Object.keys(next.nodes).length > MAX_NODES) {
+    throw new PatchError("invalid", "/nodes", "too many stops for one trip");
   }
 
   return { doc: next, inverse: inverse.reverse(), change };

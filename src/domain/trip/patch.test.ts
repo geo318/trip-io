@@ -254,3 +254,21 @@ describe("places an op introduces", () => {
     );
   });
 });
+
+describe("what a trip may hold", () => {
+  test("refuses details too long to carry into every prompt", () => {
+    for (const [field, value] of [
+      ["budget", "x".repeat(10_000)],
+      ["party", { note: "x".repeat(10_000) }],
+      ["prefs", { note: "x".repeat(10_000) }],
+    ] as const) {
+      assert.throws(
+        () =>
+          applyOps(kazbegiDoc(), [
+            { op: "replace", path: `/trip/${field}`, value },
+          ]),
+        /too long/,
+      );
+    }
+  });
+});

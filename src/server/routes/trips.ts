@@ -57,7 +57,7 @@ import {
   intakeMessage,
   intakeState,
 } from "@/domain/trip/generate/intake.ts";
-import { patchOps } from "@/domain/trip/patch.ts";
+import { headerFits, patchOps } from "@/domain/trip/patch.ts";
 import { CLOCK_TIME, channels, muteFamilies } from "@/domain/watch/settings.ts";
 import {
   googleLocalities,
@@ -190,11 +190,21 @@ export const trips = new Hono<SessionEnv>()
   // trip", and the phone app's trip list.
   .get("/", async (c) => c.json({ trips: await myTrips(c.get("userId")) }))
 
-  .post("/", zValidator("json", z.object({ trip: tripHeader })), async (c) =>
-    c.json(
-      { id: await createTrip(c.req.valid("json").trip, c.get("userId")) },
-      201,
+  .post(
+    "/",
+    zValidator(
+      "json",
+      z.object({
+        trip: tripHeader.refine(headerFits, {
+          message: "the trip's details are too long",
+        }),
+      }),
     ),
+    async (c) =>
+      c.json(
+        { id: await createTrip(c.req.valid("json").trip, c.get("userId")) },
+        201,
+      ),
   )
 
   // Where a conversation starts, for a client that cannot run the domain's
