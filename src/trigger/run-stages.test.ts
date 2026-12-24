@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { type CallStage, runPass } from "./run-stages.ts";
+import { type CallStage, drainingFully, runPass } from "./run-stages.ts";
 
 const ok = (body: unknown = {}) => ({ ok: true, status: 200, body });
 
@@ -46,5 +46,44 @@ describe("runPass", () => {
       assert.doesNotMatch(message, /outcomes/);
       return true;
     });
+  });
+});
+
+describe("drainingFully", () => {
+  /** Drains that each take `seconds`, the first `unfinished` out of time. */
+  function drains(seconds: number, unfinished: number) {
+    let clock = 0;
+    const called: string[] = [];
+    const call = drainingFully(
+      async (stage) => {
+        called.push(stage);
+        if (stage !== "drain") return ok();
+        clock += seconds * 1000;
+        const outOfTime = called.filter((s) => s === "drain").length;
+        return ok({ outOfTime: outOfTime <= unfinished });
+      },
+      { limitMs: 590_000, now: () => clock },
+    );
+    return { called, call };
+  }
+
+  test("drains again while the last one ran out of time", async () => {
+    const { called, call } = drains(210, 1);
+    const reports = await runPass(["briefing", "drain"], call);
+    assert.deepEqual(called, ["briefing", "drain", "drain"]);
+    assert.deepEqual(reports.drain, { outOfTime: false });
+  });
+
+  test("one drain is enough when the queue was emptied", async () => {
+    const { called, call } = drains(20, 0);
+    await runPass(["briefing", "drain"], call);
+    assert.deepEqual(called, ["briefing", "drain"]);
+  });
+
+  test("never starts a drain the task has no room for", async () => {
+    // Two take 420 s; a third could run to 720.
+    const { called, call } = drains(210, 10);
+    await runPass(["drain"], call);
+    assert.equal(called.length, 2);
   });
 });

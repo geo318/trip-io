@@ -48,3 +48,32 @@ export async function runPass(
   }
   return reports;
 }
+
+/** What the platform allows one request (`maxDuration`, src/app/api). */
+const REQUEST_CEILING_MS = 300_000;
+
+/**
+ * The same caller, except that a drain which stopped on its own clock is called
+ * again until the queue is empty or there is no longer room for a whole one.
+ * For the morning pass: the hourly one leaves the rest to the next hour, but a
+ * briefing left in the queue at 07:35 is read at 08:07, or not at all.
+ */
+export function drainingFully(
+  call: CallStage,
+  options: { limitMs: number; now?: () => number },
+): CallStage {
+  const now = options.now ?? Date.now;
+  const started = now();
+  return async (stage) => {
+    let answer = await call(stage);
+    if (stage !== "drain") return answer;
+    while (
+      answer.ok &&
+      (answer.body as { outOfTime?: unknown } | null)?.outOfTime === true &&
+      now() - started + REQUEST_CEILING_MS <= options.limitMs
+    ) {
+      answer = await call(stage);
+    }
+    return answer;
+  };
+}
