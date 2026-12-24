@@ -15,6 +15,9 @@ export const job = pgTable(
     id: id(),
     kind: text("kind").notNull(),
     payload: jsonb("payload").notNull(),
+    // When it was posted. `run_after` cannot say how long a job has waited: a
+    // retry moves it forward, and a job posted to go first has one in 1970.
+    createdAt: tstz("created_at"),
     runAfter: tstz("run_after"),
     attempts: integer("attempts").notNull().default(0),
     lockedAt: timestamp("locked_at", { withTimezone: true }),
