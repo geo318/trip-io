@@ -374,6 +374,11 @@ no list.
   `src/domain/trip/generate/interests.ts` and run by `generate`; the catalogue queries ask only for
   `plannableCategories`. *Tested:* `interests.test.ts`, `pipeline.test.ts`; `pnpm planner:eval
   tbilisi-heritage-only`.
+- **A plan is priced, and varied.** Every generated plan is priced from its own stops
+  (`src/domain/trip/costs.ts`) and fitted to the budget by cheaper beds and tables, never by dropping
+  a sight. No more than two of a kind in a day (three when packed) while there is something else worth
+  going to. *Enforced:* `withinBudget`, `sameness` and `distinct`, run by `generate`. Both are soft:
+  a traveller still gets a trip, told what it costs. *Tested:* `costs.test.ts`, `variety.test.ts`.
 - **Always show evidence and source.** A verdict with empty `evidence`, evidence missing a timestamp,
   or evidence that does not name the event's source is rejected before it can be routed.
   *Enforced:* `checkVerdict` in `src/domain/watch/judge.ts`. *Tested:* `judge.test.ts`.
