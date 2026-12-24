@@ -44,11 +44,15 @@ type Trip = Awaited<ReturnType<typeof loadTrips>>["trips"][number];
 async function loadTrips() {
   const { trips } = await read(client().trips.$get());
   const now = Date.now();
-  // The trips under way are read whole: their cards say what is waiting.
+  // The trips under way are read whole: their cards say what is waiting. One
+  // that cannot be read says so on its own card, and the rest still show.
   const live = await Promise.all(
     trips
       .filter((t) => phaseOf(t, now) === "now")
-      .map(async (t) => [t.id, await loadScreen(t.id)] as const),
+      .map(async (t) => {
+        const screen = await loadScreen(t.id).catch(() => undefined);
+        return [t.id, screen] as const;
+      }),
   );
   return { trips, live: new Map(live) };
 }
@@ -216,7 +220,11 @@ function LiveTrip({ trip, screen }: { trip: Trip; screen?: TripScreen }) {
                 : "Not watched yet"}
             </Small>
           </Row>
-        ) : null}
+        ) : (
+          <Small mini faint>
+            I could not read this trip just now. Pull down to try again.
+          </Small>
+        )}
       </View>
     </Card>
   );
