@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import {
   candidatesByIds,
   candidatesInArea,
+  guideCounts,
+  highlightSights,
   stationsAlong,
 } from "../dal/places.ts";
 import {
@@ -13,7 +15,10 @@ import {
   releaseRequest,
   requestState,
 } from "../dal/plans.ts";
+import { visitedPlaces } from "../dal/trips.ts";
+import type { Tx } from "../dal/tx.ts";
 import {
+  type Destination,
   destination,
   destinationName,
 } from "../domain/catalogue/destinations.ts";
@@ -33,6 +38,7 @@ import {
   sightsOnRoute,
 } from "../domain/trip/generate/constraints.ts";
 import { assess, reasons } from "../domain/trip/generate/feasibility.ts";
+import { highlightCategories } from "../domain/trip/generate/highlights.ts";
 import { sightCategories } from "../domain/trip/generate/intake.ts";
 import { plannableCategories } from "../domain/trip/generate/interests.ts";
 import {
@@ -53,18 +59,21 @@ import { computeRoute, type RouteLimits } from "./route.ts";
 import {
   type AppendFailure,
   addAllOps,
-  appendPatch,
-  createTrip,
+  createTripWith,
 } from "./trip-document.ts";
 
 // Generating a trip: gather what the planner may choose from, run the pipeline,
 // write the result. The pipeline itself is pure and lives in the domain; this is
 // where it meets the catalogue and the log.
 
+/** Sights the guides know best that each destination adds to its share. */
+const GUIDED_PER_AREA = 15;
+
 /**
  * Places across the requested destinations — curated first, verified filling
  * in — spread evenly so one dense destination can't crowd the others out of the
- * prompt, with the places travellers rate best in each on top. A place that
+ * prompt, with the places travellers rate best in each on top, and the sights
+ * the local guides list and take their tours to. A place that
  * lies in two of them (Telavi, when Kakheti was asked for too) comes back
  * once, and knows both. The sights the traveller asked for by name are
  * candidates on top of the share, for the destination they asked for them in.
@@ -89,20 +98,45 @@ export async function loadCandidates(
   );
   // What travellers rate best comes first, and on top of the share: a town's
   // best restaurant is a candidate whether or not its category's turn came.
-  const [perAreaResults, asked] = await Promise.all([
+  const [perAreaResults, guided, asked] = await Promise.all([
     Promise.all(
       wanted.flatMap((d) => [
         ratings ? ratedInArea(d, ratings, allowed) : [],
         candidatesInArea(d, perArea, liked, allowed),
       ]),
     ),
+    // What the guides know is a preference: a trip is planned without it.
+    Promise.all(wanted.map((d) => guidedSights(d, interests).catch(() => []))),
     candidatesByIds(mustSee.map((s) => s.id)),
   ]);
   const sights = asked.flatMap((c) => {
     const place = mustSee.find((s) => s.id === c.id)?.place;
     return place ? [{ ...c, area: place, areas: [place] }] : [];
   });
-  return merged([...perAreaResults.flat(), ...sights]);
+  const all = merged([...perAreaResults.flat(), ...guided.flat(), ...sights]);
+  const guides = await guideCounts(all.map((p) => p.id)).catch(
+    () => new Map<string, NonNullable<Candidate["guides"]>>(),
+  );
+  return all.map((p) => {
+    const known = guides.get(p.id);
+    return known ? { ...p, guides: known } : p;
+  });
+}
+
+/** The sights of what the traveller enjoys that the guides list or tour in one destination. */
+async function guidedSights(
+  d: Destination,
+  interests: readonly Interest[],
+): Promise<Candidate[]> {
+  const known = await highlightSights(
+    d.match,
+    highlightCategories(interests),
+    GUIDED_PER_AREA,
+  );
+  const places = await candidatesByIds(
+    known.filter((s) => s.listedBy + s.tours > 0).map((s) => s.id),
+  );
+  return places.map((p) => ({ ...p, area: d.slug, areas: [d.slug] }));
 }
 
 /**
@@ -259,6 +293,8 @@ export type PlanOptions = {
   ratings?: RatingDeps;
   /** Where plans are kept between requests; the shared plan cache unless told otherwise. */
   cache?: PlanCache;
+  /** Places the traveller visits on their other trips. */
+  seen?: ReadonlySet<string>;
 };
 
 /**
@@ -275,6 +311,7 @@ export async function planTrip(
     routeLimits,
     ratings,
     cache = planCache,
+    seen,
   }: PlanOptions = {},
 ): Promise<
   | { possible: false; explanations: string[] }
@@ -315,9 +352,13 @@ export async function planTrip(
     travel: straightLineTravel,
     newId: randomUUID,
     describeHours,
+    seen,
   });
   return { possible: true, candidates, stations, result };
 }
+
+/** The request was called off, or built by another call, as the trip was written. */
+class Unwanted extends Error {}
 
 /**
  * Constraints in, a saved trip out: retrieve candidates, run the pipeline, mint
@@ -332,14 +373,26 @@ export async function generateTrip(
   userId: string | null,
   {
     stillWanted = async () => true,
+    finish,
     ...options
   }: Omit<PlanOptions, "cache"> & {
     /** Asked once the plan is ready and before anything is written. */
     stillWanted?: () => Promise<boolean>;
+    /**
+     * Marks the build request done, in the transaction that writes the trip.
+     * False, when it is no longer wanted, and no trip is written.
+     */
+    finish?: (tripId: string, tx: Tx) => Promise<boolean>;
   } = {},
 ): Promise<GeneratedTrip | GenerationFailure> {
   const key = cacheKey(wanted);
-  const planned = await planTrip(wanted, userId, options);
+  // Their other trips make this one different, and never stop it being made.
+  const seen =
+    options.seen ??
+    (userId
+      ? await visitedPlaces(userId).catch(() => new Set<string>())
+      : undefined);
+  const planned = await planTrip(wanted, userId, { ...options, seen });
   if (!planned.possible) {
     await recordGeneration(null, key, "failed", []);
     return {
@@ -365,24 +418,43 @@ export async function generateTrip(
     return { ok: false, reason: "cancelled" };
   }
 
-  const tripId = await createTrip(tripHeaderFor(wanted), userId);
-  await recordGeneration(tripId, key, result.source, result.attempts);
-
   // The generated plan enters the log as its own patch, and is validated once
   // more on the way in — the store trusts nothing it didn't check itself.
-  const written = await appendPatch({
-    tripId,
-    parentId: null,
-    intent: "Generated plan",
-    ops: addAllOps(result.doc),
-    author: "system",
-    meta: { source: result.source },
+  const written = await createTripWith(
+    tripHeaderFor(wanted),
+    userId,
+    {
+      intent: "Generated plan",
+      ops: addAllOps(result.doc),
+      author: "system",
+      meta: { source: result.source },
+    },
+    async (tripId, tx) => {
+      if (finish && !(await finish(tripId, tx))) throw new Unwanted();
+    },
+  ).catch((error: unknown) => {
+    if (error instanceof Unwanted) return null;
+    throw error;
   });
-  if (!written.ok) return { ok: false, reason: "rejected", failure: written };
+  if (!written) {
+    await recordGeneration(null, key, "cancelled", result.attempts);
+    return { ok: false, reason: "cancelled" };
+  }
+  if (!written.ok) {
+    await recordGeneration(null, key, "failed", result.attempts);
+    return { ok: false, reason: "rejected", failure: written };
+  }
+  // The trip exists by now: a log line that cannot be written is not a failure.
+  await recordGeneration(
+    written.tripId,
+    key,
+    result.source,
+    result.attempts,
+  ).catch((error) => console.error("generation log", error));
 
   return {
     ok: true,
-    tripId,
+    tripId: written.tripId,
     source: result.source,
     head: written.patchId,
     doc: written.doc,
@@ -442,17 +514,21 @@ export async function buildTripOnce(
     result = await deps.generate(wanted, userId, {
       stillWanted: async () =>
         (await deps.state(requestId, userId))?.status === "pending",
+      finish: (tripId, tx) => deps.finish(requestId, tripId, tx),
     });
   } catch (error) {
     await deps.release(requestId);
     throw error;
   }
 
-  if (result.ok) {
-    await deps.finish(requestId, result.tripId);
-    return { kind: "built", trip: result };
+  if (result.ok) return { kind: "built", trip: result };
+  if (result.reason === "cancelled") {
+    // Not wanted any more, or a second call for it got there first.
+    const now = await deps.state(requestId, userId);
+    return now?.status === "done"
+      ? { kind: "existing", tripId: now.tripId }
+      : { kind: "cancelled" };
   }
-  if (result.reason === "cancelled") return { kind: "cancelled" };
   await deps.release(requestId);
   return { kind: "failed", failure: result };
 }

@@ -33,6 +33,7 @@ const answer = {
   children: null,
   mobility: null,
   budgetEur: null,
+  budgetPer: null,
   ownCar: null,
   freeNights: null,
   home: null,

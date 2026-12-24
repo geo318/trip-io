@@ -6,7 +6,7 @@ import type {
   Source,
 } from "../domain/trip/generate/pipeline.ts";
 import type { Plan } from "../domain/trip/generate/plan.ts";
-import { db } from "./client.ts";
+import { db, type Queryable } from "./client.ts";
 
 // Trip generation's side tables: the warm-start cache, the generation log and
 // the build requests. The pipeline declares `PlanCache` as a port and never learns that either
@@ -131,12 +131,16 @@ export async function claimRequest(
   return (await requestState(id, userId)) ?? { status: "pending" };
 }
 
-/** Marks the request built. False when it was cancelled in the meantime. */
+/**
+ * Marks the request built, in the transaction that writes the trip. False when
+ * it was cancelled in the meantime, or another call has built it.
+ */
 export async function finishRequest(
   id: string,
   tripId: string,
+  conn: Queryable = db,
 ): Promise<boolean> {
-  const rows = await db.execute(sql`
+  const rows = await conn.execute(sql`
     UPDATE generation_request SET status = 'done', trip_id = ${tripId}
     WHERE id = ${id} AND status = 'pending'
     RETURNING id

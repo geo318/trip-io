@@ -69,6 +69,23 @@ export const home = z.object({
 });
 export type Home = z.infer<typeof home>;
 
+/** What a budget may be said for, other than the whole trip and everyone on it. */
+export const budgetPers = ["day", "person", "person-day"] as const;
+export const budgetRate = z.object({
+  eur: z.number().int().min(0).max(100_000),
+  per: z.enum(budgetPers),
+});
+export type BudgetRate = z.infer<typeof budgetRate>;
+
+/** A budget said by the day or by the head, for the whole trip and everyone on it. */
+export const budgetOf = (rate: BudgetRate, days: number, people: number) =>
+  Math.min(
+    100_000,
+    rate.eur *
+      (rate.per === "person" ? 1 : days) *
+      (rate.per === "day" ? 1 : people),
+  );
+
 export const constraints = z.object({
   startDate: z.iso.date(),
   days: z.number().int().min(1).max(21),
@@ -96,6 +113,12 @@ export const constraints = z.object({
   mobility: z.enum(["low", "moderate", "high"]),
   /** Excluding flights, for the whole party and the whole trip. */
   budgetEur: z.number().int().min(0).max(100_000),
+  /**
+   * The budget as the traveller said it, when that was not for the whole trip
+   * ("€50 a day each"): `budgetEur` follows from it, and again when the days or
+   * the party change.
+   */
+  budgetRate: budgetRate.optional(),
   /** The party drives its own car: the road costs fuel, not fares. */
   ownCar: z.boolean().default(false),
   /** Nights the party sleeps for free, with family or friends. */
@@ -176,4 +199,4 @@ export const sightsOnRoute = (
  * Bumped whenever the prompt or the plan schema changes, so cached plans from
  * an older prompt are never served.
  */
-export const PROMPT_VERSION = 15;
+export const PROMPT_VERSION = 16;

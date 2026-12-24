@@ -1,7 +1,9 @@
 # Priority tours
 
 Georgian Travel Guide's tours and walking routes are saved in `priority_tour`, and the places each
-goes by in `priority_tour_stop`. Nothing in the app reads either table yet.
+goes by in `priority_tour_stop`. The planner reads how many tours stop at a place, and how many guides
+list it, to tell the sights a town is known for from the rest (`guideCounts` in `src/dal/places.ts`).
+Only the counts are used: no name, text or route of the site's is shown.
 
 ## What is taken, and what is not
 

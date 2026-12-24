@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Category } from "../../catalogue/categories.ts";
 import { destinationSlugs } from "../../catalogue/destinations.ts";
+import { sightKind } from "../../catalogue/kinds.ts";
 import { type Fame, popularity } from "../../catalogue/popularity.ts";
 import { interests as allInterests, type Interest } from "./constraints.ts";
 import { sightCategories } from "./intake.ts";
@@ -51,6 +52,9 @@ export const MAX_HIGHLIGHTS_PER_PLACE = 6;
 export const HIGHLIGHT_POOL = 12;
 /** A day with this much driving has room for one sight, not two. */
 const DRIVING_DAY_MIN = 4 * 60;
+
+/** This share of the best-known sight's score is well known too, for variety's sake. */
+const NEAR_AS_KNOWN = 0.5;
 
 /** The interests the cards are of: the ones chosen, or all of them when none were. */
 const wanted = (chosen: readonly Interest[]): readonly Interest[] =>
@@ -124,7 +128,9 @@ export function rankHighlights(
 /**
  * The first cards of a place: the best known, taken in turn from each
  * interest, so a traveller who chose heritage and nature sees both, not six
- * churches because churches rate well.
+ * churches because churches rate well. Within an interest, a kind of sight not
+ * dealt yet comes first, for the same reason: the cards kept are what the trip
+ * goes to see, whatever the planner would have mixed.
  */
 export function dealHighlights(
   pool: readonly Highlight[],
@@ -134,9 +140,26 @@ export function dealHighlights(
   for (const h of pool)
     queues.set(h.interest, [...(queues.get(h.interest) ?? []), h]);
   const dealt: Highlight[] = [];
+  const ofKind = (h: Highlight) =>
+    dealt.filter((d) => sightKind(d.category) === sightKind(h.category)).length;
+  /**
+   * The best known of the kinds dealt least; the queue is best known first.
+   * Only among sights near as well known as the best left: a statue nobody
+   * mentions does not go before a cathedral for being a statue.
+   */
+  const next = (queue: Highlight[]) => {
+    const worthIt = queue.filter(
+      (h) => h.score >= queue[0].score * NEAR_AS_KNOWN,
+    );
+    const fewest = Math.min(...worthIt.map(ofKind));
+    const i = queue.findIndex(
+      (h) => worthIt.includes(h) && ofKind(h) === fewest,
+    );
+    return i < 0 ? undefined : queue.splice(i, 1)[0];
+  };
   while (dealt.length < count) {
     const round = [...queues.values()]
-      .map((q) => q.shift())
+      .map(next)
       .filter((h): h is Highlight => !!h)
       .sort((a, b) => b.score - a.score);
     if (round.length === 0) break;
