@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SignOutButton } from "@/features/sign-out-button";
 import { SiteFrame } from "@/features/site-frame";
@@ -9,7 +8,7 @@ import { ButtonLink } from "@/ui/button";
 import { Card, Divider, SectionRule } from "@/ui/card";
 import { Chip } from "@/ui/chip";
 import { Icon } from "@/ui/icon";
-import { Eyebrow, Prose } from "@/ui/text";
+import { Prose } from "@/ui/text";
 import { ThemeSegmented } from "@/ui/theme";
 import { AccountColumn } from "./column";
 
@@ -131,16 +130,6 @@ export default async function AccountPage() {
             <ThemeSegmented />
           </Card>
         </section>
-
-        <div className="flex flex-col gap-1.5 pt-2">
-          <Eyebrow>Watch settings</Eyebrow>
-          <Link
-            href="/trips/georgia/watch"
-            className="text-small font-medium text-agent"
-          >
-            What I watch on your Georgia trip
-          </Link>
-        </div>
       </AccountColumn>
     </SiteFrame>
   );
