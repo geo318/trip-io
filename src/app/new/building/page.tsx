@@ -310,7 +310,7 @@ export default async function BuildingPage({
       <header className="relative z-10 flex h-[58px] shrink-0 items-center gap-2.5 px-6">
         <Brand />
         <div className="flex-1" />
-        <CancelBuild requestId={requestId} />
+        <CancelBuild key={requestId} requestId={requestId} />
       </header>
 
       <main className="relative z-10 mx-auto flex w-full max-w-[1100px] flex-col items-start gap-7 px-4 py-8 lg:flex-row lg:py-12">
@@ -331,7 +331,9 @@ export default async function BuildingPage({
               soon as it is ready.
             </Prose>
           </div>
+          {/* The page is kept between visits: each request is its own build. */}
           <BuildRunner
+            key={requestId}
             constraints={wanted}
             steps={steps}
             requestId={requestId}

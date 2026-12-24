@@ -138,12 +138,14 @@ export function BuildRunner({
 }) {
   const router = useRouter();
   const [state, setState] = useState<State>({ kind: "running", step: 0 });
-  // Strict mode mounts twice in development; one trip, not two.
-  const started = useRef(false);
+  // The page may be hidden and shown again without being unmounted, which runs
+  // the effect again. With an id that asks for the same build; without one it
+  // would be another trip. A build that failed waits for a change to be asked.
+  const settled = useRef(false);
 
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
+    if (settled.current) return;
+    if (!requestId) settled.current = true;
 
     const clock = setInterval(
       () =>
@@ -154,16 +156,22 @@ export function BuildRunner({
         ),
       9000,
     );
+    // Only for the page being looked at: a traveller who has gone elsewhere is
+    // not pulled back to a trip that finished without them.
     let alive = true;
-    generate(constraints, requestId, () => alive)
+    const listening = () => alive || !requestId;
+    generate(constraints, requestId, listening)
       .then((id) => {
         clearInterval(clock);
+        if (!listening()) return;
         setState({ kind: "running", step: steps.length });
         forgetConversation();
         router.replace(`/trips/${id}`);
       })
       .catch((error: Error) => {
         clearInterval(clock);
+        if (!listening()) return;
+        settled.current = true;
         if (error instanceof Cancelled) router.replace("/new");
         else
           setState({
