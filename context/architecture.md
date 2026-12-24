@@ -52,7 +52,7 @@ is moving the code one layer further left.
 | Directory | What lives there | Rule |
 |---|---|---|
 | `src/domain` | The trip document, the patch grammar, the coherent-day validator, the generation pipeline, the catalogue model, the watch layer's event model, weather thresholds, judge guards, the router, the briefing document, the interrupt budget's delivery rules and the road-report vocabulary | Plain functions over plain values. No IO, no environment, no runtime dependency but Zod — so all of it is testable without a database or a model |
-| `src/dal` | Connection, schema, migrations, and one repository per aggregate: `trips.ts`, `places.ts`, `plans.ts`, `events.ts`, `watches.ts`, `matches.ts`, `jobs.ts`, `briefings.ts`, `interventions.ts`, `devices.ts`, `road-reports.ts`, `source-items.ts`, `hours-reports.ts`, `rail-reports.ts` | The only layer that writes SQL or imports Drizzle. Repositories take domain values and return domain objects; they hold no policy |
+| `src/dal` | Connection, schema, migrations, and one repository per aggregate: `trips.ts`, `places.ts`, `plans.ts`, `events.ts`, `watches.ts`, `matches.ts`, `jobs.ts`, `briefings.ts`, `interventions.ts`, `devices.ts`, `road-reports.ts`, `source-items.ts`, `checks.ts`, `hours-reports.ts`, `rail-reports.ts` | The only layer that writes SQL or imports Drizzle. Repositories take domain values and return domain objects; they hold no policy |
 | `src/bll` | Use cases: `trip-document.ts`, `trip-generation.ts`, `intake.ts`, `curation.ts`, `sense.ts`, `match.ts`, `judge.ts`, `drain.ts`, `briefing.ts`, `interrupt.ts`, `interventions.ts`, `watch-settings.ts`, `devices.ts`, `road-report.ts`, `place-enrichment.ts`, `ratings.ts`, `sight-search.ts` (sights pinned by name, docs/google-places.md), `suggestions.ts`, `news.ts` (detectors 3 and 4), `hours-report.ts`, `rail-report.ts` | The order things happen in, and the transaction they happen in. Owns the read models the screens ask for (`tripView`, `previewPatch`, `interventionCard`, `alertsPage`) |
 | `src/infra` | Outbound adapters: the OpenAI composer, the OpenAI judge, the OpenAI briefer, the OpenAI suggester, Open-Meteo, Resend, Expo push, Tripadvisor (`tripadvisor.ts`), Google Places (`google-places.ts`), RSS (`rss.ts`), the OpenAI translator, extractor and road-notice reader, the Roads Department's feed (`georoad.ts`), Redis over Upstash (`upstash.ts`), Better Auth | Implements a port the domain declares. The only files that name an external provider |
 | `src/server` | The Hono app, its routers, the session middleware, and the road-report bot behind the Telegram webhook | Validation, status codes, nothing else. Imports use cases, never a repository |
@@ -78,7 +78,7 @@ entry file changes.
 ```
 0 * * * *    /api/cron/sense-weather   poll regions w/ live trips → world_event   built
 */5 * * * *  /api/cron/match           PostGIS join → event_match → enqueue judge  built
-* * * * *    /api/cron/drain           claim N jobs SKIP LOCKED, stop at 240s      built
+* * * * *    /api/cron/drain           claim N jobs SKIP LOCKED, stop at 200s      built
 0 3 * * *    /api/cron/briefing        07:30 Tbilisi; one job per live trip-day    built
 0 * * * *    /api/cron/sense-news      fetch feeds, store new items, queue reads    built (hourly, in the pipeline task)
 POST         /api/telegram/webhook     road reports → world_event                  built
@@ -101,7 +101,13 @@ for scale. Trigger.dev is the clock only — the work, the queue and the drain s
 A second scheduled task, `morning-briefing`, runs `briefing` then `drain` at 07:30 Asia/Tbilisi. It
 is written in Tbilisi's clock rather than as 03:30 UTC — Georgia keeps no daylight saving, so the
 two agree today, and naming the zone is what keeps them agreeing if that changes. It ends in a
-drain of its own so a briefing posted at 07:30 is sent at 07:30 and not at 08:07.
+drain of its own so a briefing posted at 07:30 is sent at 07:30 and not at 08:07, and drains again
+while the last one ran out of time and the task has room for another. Briefing jobs are posted ahead
+of the backlog (`src/domain/queue.ts`), so a night's unread news does not hold them up.
+
+Every stage of a pass runs whatever happened to the ones before it, and the pass fails at the end
+naming those that did (`src/trigger/run-stages.ts`). `sense-weather` answers 502 when no region at all
+could be asked.
 
 Should Vercel Pro ever be bought for other reasons, this file is the whole change back:
 
@@ -120,8 +126,11 @@ Until a Trigger.dev account exists the handlers are invoked by hand or by `npm r
 nothing runs on a timer. `context/running-the-pipeline.md` has the rest of the switch list.
 
 Cron handlers never call the model directly — they enqueue jobs. The drain handler is what makes the
-system survive a spike: claim with `SKIP LOCKED LIMIT n`, track elapsed time, stop cleanly at 240s,
-let the next minute's invocation continue. Every cron route checks `CRON_SECRET`; these are public
+system survive a spike: claim with `SKIP LOCKED LIMIT n`, track elapsed time, stop cleanly at 200s,
+let the next minute's invocation continue. What a drain claimed and did not reach goes back unspent.
+A model call made from a job is held to 45 seconds and one retry, so one started at the last moment
+still fits in the function's 300s, and a job whose worker dies on every start is given up on like any
+other. Every cron route checks `CRON_SECRET`; these are public
 URLs.
 
 ## Schema (core tables)
@@ -205,7 +214,14 @@ briefing       id, trip_id, day date, day_index, quiet, document jsonb,
 
 -- infrastructure
 job            id, kind, payload jsonb, run_after, attempts,
-               locked_at, locked_by, completed_at, error
+               created_at, locked_at, locked_by, completed_at, error
+               -- finished jobs are dropped after two weeks; dead ones, with
+               -- their error, are kept
+
+watch_check    source, region, succeeded_at
+               -- when each source (and each region's weather) was last had and
+               -- when the matcher last ran. Successes only: old or missing means
+               -- not checked, which is what an all-clear is refused on
 ```
 
 `place.tier` is what keeps the hand-verified catalogue trustworthy: only `curated` places are
@@ -250,7 +266,8 @@ verified and 129 raw stations; raw ones (an address and nothing else) are never 
 ```
 sense    src/bll/sense.ts        one forecast per region with a live trip
 detect   src/domain/watch/weather.ts   our own thresholds; a spell is one event
-store    src/dal/events.ts       dedupe_key collapses the hourly re-forecast
+store    src/dal/events.ts       a spell under way updates its own event
+                                 (continueSpells); dedupe_key settles the rest
 match    src/dal/matches.ts      ST_DWithin x window overlap; radius, freshness
                                  and which stops, all per kind
 queue    src/dal/jobs.ts         SKIP LOCKED; cron never calls a model
@@ -258,7 +275,8 @@ judge    src/bll/judge.ts        the only model call, on matched pairs only
 guard    src/domain/watch/judge.ts     four validators; a refusal is logged
 route    src/domain/watch/route.ts     interrupt / briefing / drop, with a reason
 brief    src/bll/briefing.ts           one trip-day's bundle, once, at 07:30
-deliver  src/infra/resend.ts           email; the in-app copy is already stored
+deliver  src/bll/briefing.ts           stored in the app; an email job if asked for
+email    src/infra/resend.ts           retried by the queue, one key per briefing
 budget   src/bll/interrupt.ts          the router's question asked again at send
                                        time, under a lock; a slot reserved first
 push     src/infra/expo-push.ts        APNs and FCM through Expo
@@ -294,9 +312,16 @@ and the two briefings written without a model: the quiet one and the fallback.
 
 A composer that cannot be reached is not a lost morning: the queue retries it while attempts
 remain, and on the job's final attempt the same fallback a refused draft gets is sent instead,
-written from the verdicts. Guests are briefed in the app only — Better Auth gives an
-anonymous user a placeholder address, so a guest is recognised by `is_anonymous`, never by a null
-email.
+written from the verdicts.
+
+Email is opt-in. A briefing is emailed only when the trip's channels include `email`, which the
+defaults do not, and the owner's address is verified (`emailRecipient`,
+`src/domain/watch/settings.ts`). Everyone else is briefed in the app only, guests always: Better Auth
+gives an anonymous user a placeholder address, so a guest is recognised by `is_anonymous`, never by a
+null email. The send is its own job, posted in the transaction that stores the briefing: it asks for
+consent again, retries on network errors, 429 and 5xx, and uses one idempotency key per briefing so a
+retry is never a second copy. `List-Unsubscribe` points at the trip's watch settings, which is a page
+and not a one-click endpoint.
 
 The bundle looks 48 hours ahead rather than only at today. Rain on Thursday is worth knowing on
 Tuesday, when the traveller can still move something; beyond two days the forecast churns, so the
@@ -393,11 +418,19 @@ no list.
   traveller has been told they are covered. *Enforced:* `checkDraft` in
   `src/domain/watch/briefing.ts`, which falls back to a briefing written from the verdicts rather
   than sending a refused draft. *Tested:* `briefing.test.ts`.
-- **A quiet briefing is not an all-clear while the judge owes a verdict.** "Found nothing" is only
-  said when no stop in the 48h window has a match the judge has not settled (unjudged, or refused);
-  otherwise the briefing says not everything has been checked, and never in green. *Enforced:*
-  `quietBriefing` in `src/domain/watch/briefing.ts`, fed by `unresolvedStops`. *Tested:*
-  `briefing.test.ts`, `briefing-email.test.ts`.
+- **A quiet briefing is not an all-clear unless everything was looked at.** "Found nothing" is only
+  said when no stop in the 48h window has a match the judge has not settled (unjudged, or refused),
+  and the weather of every region the trip is in, and the matcher, both worked in the last three hours
+  (`watch_check`); otherwise the briefing says not everything has been checked, and never in green. A
+  briefing with news in it says so too. *Enforced:* `quietBriefing` and `withCoverage` in
+  `src/domain/watch/briefing.ts`, `recentlyChecked` in `checks.ts`, fed by `unresolvedStops` and
+  `lastChecksFor`. *Tested:* `briefing.test.ts`, `checks.test.ts`, `briefing-email.test.ts`.
+- **What is no longer forecast is no longer told.** A verdict outlives its event, so the briefing, the
+  itinerary's marks and the map ask the matcher's window and freshness tests again when they read.
+  *Enforced:* `stillAffects` in `src/dal/matches.ts`. *Not covered by an automated test* — it needs a
+  database.
+- **Nobody is emailed who did not ask.** *Enforced:* `emailRecipient`, when the briefing is stored and
+  again when it is sent. *Tested:* `settings.test.ts`, `src/bll/briefing.test.ts`.
 - **A recommended change has something to apply.** "1 change recommended" citing an item that
   proposes no moves is the briefing's own empty-helpful verdict — a button that does nothing.
   *Enforced:* `checkDraft`. *Tested:* `briefing.test.ts`.
@@ -447,7 +480,7 @@ no list.
   Standard tier (~15 calls/hour for Georgia, well inside the 1M/month allowance).
 - Vercel Hobby cron is once-per-day, enforced at deploy time, so the hourly sense loop's clock is
   Trigger.dev rather than Vercel cron (see Cron topology). Hobby's 300s function ceiling is enough
-  for the drain's 240s budget; Pro is only worth buying for the 800s ceiling or to bring Vercel cron
+  for the drain's 200s budget; Pro is only worth buying for the 800s ceiling or to bring Vercel cron
   back.
 - There is no scrapeable Georgian road-conditions source (`georoad.ge` now redirects to a
   non-machine-readable news feed). Detector #2 (road-corridor) is a manual Telegram form through at
