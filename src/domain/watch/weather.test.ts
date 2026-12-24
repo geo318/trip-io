@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { dedupeKey } from "./event.ts";
 import {
+  continueSpells,
   DEFAULT_HORIZON_HOURS,
   detectWeather,
   type HourlySeries,
   leadConfidence,
+  type OpenSpell,
 } from "./weather.ts";
 
 // The thresholds are ours (Georgia has no warning feed), so these tests are
@@ -262,5 +264,74 @@ describe("the dedupe key", () => {
       dedupeKey(draft, "kazbegi"),
       dedupeKey({ ...draft, kind: "weather.snow" }, "kazbegi"),
     );
+  });
+});
+
+describe("continueSpells", () => {
+  const at = (h: number) =>
+    new Date(Date.parse(OBSERVED) + h * 3_600_000).toISOString();
+  /** Rain from hour `from` to hour `to`, as a forecast taken at hour `taken` tells it. */
+  const rain = (taken: number, ...spells: [from: number, to: number][]) =>
+    detectWeather(
+      series({
+        time: hours(24, at(taken)),
+        precipitation: Array.from({ length: 24 }, (_, i) =>
+          spells.some(([from, to]) => taken + i >= from && taken + i < to)
+            ? 6
+            : 0,
+        ),
+      }),
+      { observedAt: at(taken) },
+    );
+  const stored = (id: string, from: number, to: number): OpenSpell => ({
+    id,
+    kind: "weather.rain",
+    validFrom: at(from),
+    validTo: at(to),
+  });
+
+  test("rain under way stays one event, from when it began", () => {
+    // Four hours in, the forecast can only see it starting now, and its own
+    // key has moved on to another bucket.
+    const drafts = rain(4, [0, 9]);
+    assert.notEqual(
+      dedupeKey(drafts[0], "kazbegi"),
+      dedupeKey(rain(0, [0, 9])[0], "kazbegi"),
+    );
+    const [spell] = continueSpells(drafts, [stored("e1", 0, 8)], at(4));
+    assert.equal(spell.continues, "e1");
+    assert.equal(spell.draft.validFrom, at(0));
+    assert.equal(spell.draft.validTo, at(9));
+  });
+
+  test("a spell still ahead moves with its forecast", () => {
+    const [spell] = continueSpells(
+      rain(0, [7, 10]),
+      [stored("e1", 6, 9)],
+      at(0),
+    );
+    assert.equal(spell.continues, "e1");
+    assert.equal(spell.draft.validFrom, at(7));
+  });
+
+  test("another kind, or a window that does not overlap, is another event", () => {
+    const wind = { ...stored("e1", 0, 8), kind: "weather.wind" };
+    const later = stored("e2", 12, 15);
+    const [spell] = continueSpells(rain(0, [2, 5]), [wind, later], at(0));
+    assert.equal(spell.continues, null);
+    assert.equal(spell.draft.validFrom, at(2));
+  });
+
+  test("a spell that splits is continued once, by its first half", () => {
+    const spells = continueSpells(
+      rain(1, [1, 3], [7, 10]),
+      [stored("e1", 0, 10)],
+      at(1),
+    );
+    assert.deepEqual(
+      spells.map((s) => s.continues),
+      ["e1", null],
+    );
+    assert.equal(spells[1].draft.validFrom, at(7));
   });
 });

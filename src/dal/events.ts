@@ -1,9 +1,11 @@
 import { sql } from "drizzle-orm";
 import type { LonLat } from "../domain/geo.ts";
-import type {
-  EventDraft,
-  Severity,
-  WorldEvent,
+import {
+  dedupePrefix,
+  type EventDraft,
+  type EventKind,
+  type Severity,
+  type WorldEvent,
 } from "../domain/watch/event.ts";
 import { db } from "./client.ts";
 import { passHeld } from "./passes.ts";
@@ -114,6 +116,74 @@ export async function upsertEvent(
   return {
     id: row.id as string,
     inserted: row.inserted as boolean,
+    previousSeverity: (row.previous_severity as Severity | null) ?? null,
+  };
+}
+
+export type OpenEvent = {
+  id: string;
+  kind: string;
+  validFrom: string;
+  validTo: string;
+};
+
+/** One source's events over a region that are not over at `at`. */
+export async function openEvents(
+  source: string,
+  kinds: readonly EventKind[],
+  regionSlug: string,
+  at: string,
+): Promise<OpenEvent[]> {
+  const prefixes = kinds.map((kind) =>
+    dedupePrefix({ source, kind }, regionSlug),
+  );
+  const rows = await db.execute(sql`
+    SELECT id, kind, valid_from, valid_to
+    FROM world_event
+    WHERE source = ${source}
+      AND valid_to > ${at}::timestamptz
+      AND (${sql.join(
+        prefixes.map((p) => sql`starts_with(dedupe_key, ${p})`),
+        sql` OR `,
+      )})
+  `);
+  return rows.rows.map((r) => ({
+    id: r.id as string,
+    kind: r.kind as string,
+    validFrom: new Date(r.valid_from as string).toISOString(),
+    validTo: new Date(r.valid_to as string).toISOString(),
+  }));
+}
+
+/**
+ * Bring a stored event up to date with the forecast that continues it. The
+ * dedupe key stays the one it was written under: it names the row, and the row
+ * is the same spell. Null when the row has gone since it was read.
+ */
+export async function updateEvent(
+  id: string,
+  draft: EventDraft,
+  observedAt: string,
+): Promise<UpsertedEvent | null> {
+  const rows = await db.execute(sql`
+    WITH previous AS (
+      SELECT severity FROM world_event WHERE id = ${id}
+    )
+    UPDATE world_event SET
+      severity = ${draft.severity},
+      confidence = ${draft.confidence},
+      valid_from = ${draft.validFrom}::timestamptz,
+      valid_to = ${draft.validTo}::timestamptz,
+      observed_at = ${observedAt}::timestamptz,
+      payload = ${JSON.stringify(draft.payload)}::jsonb
+    WHERE id = ${id}
+    RETURNING id, (SELECT severity FROM previous) AS previous_severity
+  `);
+  const row = rows.rows[0];
+  if (!row) return null;
+  return {
+    id: row.id as string,
+    inserted: false,
     previousSeverity: (row.previous_severity as Severity | null) ?? null,
   };
 }

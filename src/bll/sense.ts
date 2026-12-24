@@ -1,14 +1,21 @@
 import { recordCheck } from "../dal/checks.ts";
 import {
+  openEvents,
   purgeExpiredEvents,
   regionsToSense,
   reopenMatches,
   type SenseRegion,
+  updateEvent,
   upsertEvent,
 } from "../dal/events.ts";
 import { inParallel } from "../domain/in-parallel.ts";
-import { dedupeKey, severityRank } from "../domain/watch/event.ts";
 import {
+  dedupeKey,
+  severityRank,
+  weatherKinds,
+} from "../domain/watch/event.ts";
+import {
+  continueSpells,
   DEFAULT_HORIZON_HOURS,
   detectWeather,
   type Forecaster,
@@ -85,18 +92,23 @@ async function senseRegion(
   let escalated = 0;
 
   const hourly = await forecast(region.pollPoint, horizonHours);
-  for (const draft of detectWeather(hourly, { observedAt, horizonHours })) {
-    const key = dedupeKey(draft, region.slug);
-    const written = await upsertEvent(draft, {
-      regionSlug: region.slug,
-      observedAt,
-      dedupeKey: key,
-    });
+  const spells = continueSpells(
+    detectWeather(hourly, { observedAt, horizonHours }),
+    await openEvents(SOURCE, weatherKinds, region.slug, observedAt),
+    observedAt,
+  );
+  for (const { draft, continues } of spells) {
+    const written = continues
+      ? await updateEvent(continues, draft, observedAt)
+      : await upsertEvent(draft, {
+          regionSlug: region.slug,
+          observedAt,
+          dedupeKey: dedupeKey(draft, region.slug),
+        });
     if (!written) continue;
     events++;
 
-    // The dedupe key deliberately collapses an hourly re-forecast onto one
-    // row. That is right until the forecast gets worse: a spell judged as
+    // An hourly re-forecast is deliberately collapsed onto one row. That is right until the forecast gets worse: a spell judged as
     // drizzle must not keep that verdict once it is a downpour.
     if (
       written.previousSeverity &&
