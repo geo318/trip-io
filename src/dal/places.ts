@@ -716,6 +716,34 @@ export async function countInArea(
   };
 }
 
+/**
+ * How many guide sites list each of these places, and how many of their tours
+ * stop there. A place no guide knows is not in the map.
+ */
+export async function guideCounts(
+  ids: readonly string[],
+): Promise<Map<string, { listedBy: number; tours: number }>> {
+  const wanted = lookupable(ids);
+  if (wanted.length === 0) return new Map();
+  const rows = await db.execute(sql`
+    SELECT l.place_id, count(DISTINCT l.source) AS listed_by,
+           count(DISTINCT s.source || ':' || s.tour_id) AS tours
+    FROM listed_place l
+    LEFT JOIN priority_tour_stop s
+      ON s.source = l.source AND s.page_id = l.source_id
+         AND s.role <> 'mentioned'
+    WHERE l.place_id IN (${list(wanted)})
+      AND l.match NOT IN ('unsure', 'unplaced')
+    GROUP BY l.place_id
+  `);
+  return new Map(
+    rows.rows.map((r) => [
+      r.place_id as string,
+      { listedBy: Number(r.listed_by), tours: Number(r.tours) },
+    ]),
+  );
+}
+
 /** A sight a card on /new may show, with how many of the guides know it. */
 export type HighlightRow = {
   id: string;

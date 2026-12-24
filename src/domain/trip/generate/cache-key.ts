@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
 import { type Constraints, PROMPT_VERSION } from "./constraints.ts";
+import {
+  COMFORT_EUR_PER_DAY,
+  dailyAllowance,
+  GENEROUS_EUR_PER_DAY,
+} from "./feasibility.ts";
 
 // The warm-start cache key, which deliberately forgets the details that don't
 // change the plan's shape (exact dates, exact budget).
@@ -14,9 +19,14 @@ const partyKind = ({ adults, children }: Constraints["party"]) =>
         : "group";
 
 function budgetBand(c: Constraints) {
-  const perPersonDay =
-    c.budgetEur / c.days / (c.party.adults + c.party.children);
-  return perPersonDay < 40 ? "low" : perPersonDay < 100 ? "mid" : "high";
+  // The same money goes further with a car and a free bed, and the same plan
+  // does not suit both.
+  const { daily } = dailyAllowance(c);
+  return daily < COMFORT_EUR_PER_DAY
+    ? "low"
+    : daily < GENEROUS_EUR_PER_DAY
+      ? "mid"
+      : "high";
 }
 
 /**

@@ -145,6 +145,14 @@ From `docs/implementation-plan.md` §13:
 
 ## Log
 
+- **2026-12-24** — Planning, budget and variety. A plan is now priced from what is in it
+  (`src/domain/trip/costs.ts`, sources in `docs/trip-costs.md`) and fitted to the budget; before, the
+  model was handed the figure and nothing checked it. Variety is a rule beyond museums
+  (`generate/variety.ts`): kinds in a day and over the trip, an interest nobody serves, a town visited
+  without what it is known for, and a traveller's second trip is not their first. The fallback goes by
+  fame and kind rather than by distance from the bed. A model plan with one bad stop loses the stop,
+  not the plan. Not run: `planner:eval` against the real model, or the new catalogue queries against
+  the live database.
 - **2026-12-05** — Interests are rules, and `/new` has a step to choose what to see. Choosing
   heritage still put a museum on nearly every day: a museum a day was allowed to anyone, the
   best-rated attractions joined the candidates whatever was chosen, and Overture files Gonio

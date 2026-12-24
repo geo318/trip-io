@@ -32,6 +32,7 @@ export function WholeTripShell({
   totals,
   map,
   switcher,
+  budget,
   days,
   actions,
 }: {
@@ -42,6 +43,8 @@ export function WholeTripShell({
   map: React.ReactNode;
   /** Which day the map and the list are on, when there is more than one. */
   switcher?: React.ReactNode;
+  /** What the trip costs. In the column, not only the figures, which a phone does not show. */
+  budget?: React.ReactNode;
   /** The days, each opening in place. */
   days: React.ReactNode;
   actions: React.ReactNode;
@@ -71,6 +74,7 @@ export function WholeTripShell({
           </div>
 
           {switcher}
+          {budget}
 
           {/*
             Every day, with a watch status each. This is the table where the

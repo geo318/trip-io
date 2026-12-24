@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { georgiaRoad, type RecordedRoad } from "@/data/georgia-road";
 import { georgiaMapStops, getTrip, type Trip, todayWeather } from "@/data/trip";
+import { plural } from "@/domain/plural";
+import { estimate } from "@/domain/trip/costs";
 import { dayKey } from "@/domain/trip/document";
+import { BudgetCard } from "@/features/budget-card";
+import { budgetView } from "@/features/budget-model";
 import { DayAccordion, type DayRow } from "@/features/day-accordion";
 import { DayEditor } from "@/features/day-editor";
 import { DayStrip } from "@/features/day-strip";
@@ -37,6 +41,16 @@ import {
 
 export const metadata: Metadata = { title: "The whole trip" };
 
+/** The reference trip's figures: it has no catalogue places to be priced by. */
+const fixtureBudget = budgetView({
+  total: 640,
+  least: 410,
+  parts: { beds: 300, food: 230, transport: 80, tickets: 30 },
+  ride: "seats",
+  budgetEur: 700,
+  standing: "within",
+});
+
 function WholeTrip({
   trip,
   stats,
@@ -45,6 +59,7 @@ function WholeTrip({
   road,
   recorded,
   switcher,
+  budget,
   days,
   actions,
 }: {
@@ -57,13 +72,14 @@ function WholeTrip({
   /** The example's road, recorded: drawn instead of asking for one. */
   recorded?: RecordedRoad;
   switcher?: React.ReactNode;
+  budget: React.ReactNode;
   /** The days, each opening in place. */
   days: React.ReactNode;
   actions: React.ReactNode;
 }) {
   return (
     <WholeTripShell
-      eyebrow={`${trip.dates} · ${trip.dayCount} days · ${trip.party}`}
+      eyebrow={`${trip.dates} · ${plural(trip.dayCount, "day")} · ${trip.party}`}
       stats={stats}
       totals={totals}
       map={
@@ -75,6 +91,7 @@ function WholeTrip({
         />
       }
       switcher={switcher}
+      budget={budget}
       days={days}
       actions={actions}
     />
@@ -95,7 +112,7 @@ export default async function FullTripPage({
       <WholeTrip
         trip={fixture}
         stats={[
-          { label: "Budget", value: "€640 / 700" },
+          { label: "Budget", value: fixtureBudget.figure },
           { label: "Places", value: "31" },
           { label: "Changes handled", value: "6" },
         ]}
@@ -107,6 +124,7 @@ export default async function FullTripPage({
         ]}
         stops={georgiaMapStops}
         recorded={georgiaRoad}
+        budget={<BudgetCard view={fixtureBudget} />}
         days={
           <DayAccordion
             tripId={fixture.id}
@@ -165,6 +183,12 @@ export default async function FullTripPage({
   }
 
   const { screen, trip } = await loadTrip(tripId);
+  const cost = budgetView(
+    estimate(
+      screen.doc,
+      new Map(Object.values(screen.places).map((p) => [p.id, p.category])),
+    ),
+  );
   const nodes = Object.values(screen.doc.nodes);
   const driving = nodes
     .filter((n) => n.kind === "transfer")
@@ -254,7 +278,7 @@ export default async function FullTripPage({
     <WholeTrip
       trip={trip}
       stats={figures(STAT_LABELS, [
-        screen.doc.trip.budget || "—",
+        cost.figure,
         String(places),
         String(applied),
       ])}
@@ -279,6 +303,7 @@ export default async function FullTripPage({
           />
         ) : null
       }
+      budget={<BudgetCard view={cost} />}
       days={<DayAccordion tripId={trip.id} rows={rows} />}
       actions={
         <>

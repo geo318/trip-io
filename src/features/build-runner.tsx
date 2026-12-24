@@ -31,14 +31,23 @@ class BuildFailure extends Error {
 class Cancelled extends Error {}
 
 const POLL_MS = 3000;
+/** Checks in a row that may fail before the build is given up on: a minute. */
+const MAX_LOST = 20;
 
 /** Waits on a build another call is running, until it has a trip or has none. */
 async function awaitBuild(requestId: string, alive: () => boolean) {
+  let lost = 0;
   while (alive()) {
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    const res = await apiClient.api.trips.generate[":requestId"].$get({
-      param: { requestId },
-    });
+    // A connection lost for a moment is asked over again: the build goes on.
+    const res = await apiClient.api.trips.generate[":requestId"]
+      .$get({ param: { requestId } })
+      .catch(() => null);
+    if (!res || res.status >= 500) {
+      if (++lost >= MAX_LOST) break;
+      continue;
+    }
+    lost = 0;
     const body = (await res.json().catch(() => null)) as {
       status?: string;
       tripId?: string;
@@ -63,7 +72,13 @@ async function generate(
     apiClient.api.trips.generate.$post({
       json: { ...constraints, requestId },
     }),
-  );
+  ).catch((error: unknown) => {
+    // The connection dropped, not the build: a phone that slept, a proxy that
+    // would not wait. Where it stands is asked for instead.
+    if (requestId && error instanceof TypeError) return null;
+    throw error;
+  });
+  if (!res) return awaitBuild(requestId as string, alive);
   const status = res.status as number;
   const body = (await res.json().catch(() => null)) as {
     id?: string;
@@ -95,10 +110,11 @@ export function CancelBuild({ requestId }: { requestId?: string }) {
       onClick={async () => {
         if (!requestId) return router.push("/new");
         setBusy(true);
-        const res = await apiClient.api.trips.generate[
-          ":requestId"
-        ].cancel.$post({ param: { requestId } });
-        const body = (await res.json().catch(() => null)) as {
+        // Leaving is what was asked for, whether or not the server heard.
+        const res = await apiClient.api.trips.generate[":requestId"].cancel
+          .$post({ param: { requestId } })
+          .catch(() => null);
+        const body = (await res?.json().catch(() => null)) as {
           cancelled?: boolean;
         } | null;
         if (body?.cancelled === false) return;
@@ -122,12 +138,14 @@ export function BuildRunner({
 }) {
   const router = useRouter();
   const [state, setState] = useState<State>({ kind: "running", step: 0 });
-  // Strict mode mounts twice in development; one trip, not two.
-  const started = useRef(false);
+  // The page may be hidden and shown again without being unmounted, which runs
+  // the effect again. With an id that asks for the same build; without one it
+  // would be another trip. A build that failed waits for a change to be asked.
+  const settled = useRef(false);
 
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
+    if (settled.current) return;
+    if (!requestId) settled.current = true;
 
     const clock = setInterval(
       () =>
@@ -138,16 +156,22 @@ export function BuildRunner({
         ),
       9000,
     );
+    // Only for the page being looked at: a traveller who has gone elsewhere is
+    // not pulled back to a trip that finished without them.
     let alive = true;
-    generate(constraints, requestId, () => alive)
+    const listening = () => alive || !requestId;
+    generate(constraints, requestId, listening)
       .then((id) => {
         clearInterval(clock);
+        if (!listening()) return;
         setState({ kind: "running", step: steps.length });
         forgetConversation();
         router.replace(`/trips/${id}`);
       })
       .catch((error: Error) => {
         clearInterval(clock);
+        if (!listening()) return;
+        settled.current = true;
         if (error instanceof Cancelled) router.replace("/new");
         else
           setState({

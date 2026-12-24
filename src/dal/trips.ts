@@ -109,8 +109,9 @@ export async function loadTripRef(tripId: string): Promise<TripRef | null> {
 export async function insertTrip(
   header: TripDoc["trip"],
   userId: string | null,
+  conn: Queryable = db,
 ): Promise<string> {
-  const rows = await db.execute(sql`
+  const rows = await conn.execute(sql`
     INSERT INTO trip (user_id, title, starts_at, ends_at, party, pace, budget, prefs)
     VALUES (${userId}, ${header.title}, ${header.startsAt}, ${header.endsAt},
             ${JSON.stringify(header.party)}::jsonb, ${header.pace}, ${header.budget},
@@ -429,4 +430,16 @@ export async function tripsFor(userId: string): Promise<TripListRow[]> {
     applied: r.applied as number,
     createdAt: new Date(r.created_at as string).toISOString(),
   }));
+}
+
+/** Every place a traveller goes to see on the trips they have, rests on the road left out. */
+export async function visitedPlaces(userId: string): Promise<Set<string>> {
+  const rows = await db.execute(sql`
+    SELECT DISTINCT n.place_id
+    FROM trip_node n JOIN trip t ON t.id = n.trip_id
+    WHERE t.user_id = ${userId} AND n.kind = 'visit'
+      AND n.place_id IS NOT NULL
+      AND COALESCE((n.meta->>'rest')::boolean, false) = false
+  `);
+  return new Set(rows.rows.map((r) => r.place_id as string));
 }

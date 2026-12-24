@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { RequestState } from "../dal/plans.ts";
+import type { Tx } from "../dal/tx.ts";
 import type { LonLat } from "../domain/geo.ts";
 import { initialState } from "../domain/trip/generate/intake.ts";
 import type { Candidate } from "../domain/trip/generate/plan.ts";
@@ -38,8 +39,12 @@ function world(start: RequestState | null = null) {
       if (!(await options?.stillWanted?.())) {
         return { ok: false, reason: "cancelled" };
       }
+      const tripId = `trip-${built + 1}`;
+      if (!(await options?.finish?.(tripId, {} as Tx))) {
+        return { ok: false, reason: "cancelled" };
+      }
       built += 1;
-      return { ok: true, tripId: `trip-${built}` } as GeneratedTrip;
+      return { ok: true, tripId } as GeneratedTrip;
     },
   };
   return {
@@ -82,6 +87,29 @@ describe("buildTripOnce", () => {
     assert.deepEqual(outcome, { kind: "cancelled" });
     assert.equal(w.built(), 0);
     assert.deepEqual(w.row(), { status: "cancelled" });
+  });
+
+  test("called off, or built by another call, as the trip is written", async () => {
+    for (const [meanwhile, outcome] of [
+      [{ status: "cancelled" }, { kind: "cancelled" }],
+      [
+        { status: "done", tripId: "theirs" },
+        { kind: "existing", tripId: "theirs" },
+      ],
+    ] as const) {
+      const w = world();
+      let row: RequestState | null = null;
+      const result = await buildTripOnce(REQUEST, wanted, "u1", {
+        ...w.deps,
+        state: async () => row ?? w.row(),
+        finish: async () => {
+          row = meanwhile;
+          return false;
+        },
+      });
+      assert.deepEqual(result, outcome);
+      assert.equal(w.built(), 0);
+    }
   });
 
   test("a cancelled request stays cancelled", async () => {

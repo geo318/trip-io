@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { plural } from "@/domain/plural";
 import {
   AdvisoryCard,
   AllClearCard,
@@ -91,7 +92,9 @@ function ItineraryPanel({ view }: { view: OverviewView }) {
                 : `Day ${day.index} of ${trip.dayCount} · ${day.route}`}
           </Eyebrow>
           <Headline>
-            {all ? `${trip.dayCount} days, ${stopCount} stops` : day.title}
+            {all
+              ? `${plural(trip.dayCount, "day")}, ${plural(stopCount, "stop")}`
+              : day.title}
           </Headline>
         </div>
         {all ? null : (

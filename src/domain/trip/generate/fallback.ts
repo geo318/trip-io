@@ -1,14 +1,17 @@
 import { destination, destinationName } from "../../catalogue/destinations.ts";
+import { sightKind } from "../../catalogue/kinds.ts";
 import { ratingScore, standing } from "../../catalogue/ratings.ts";
 import { haversineM, type LonLat } from "../../geo.ts";
 import type { Pace } from "../document.ts";
 import { straightLineTravel } from "../travel.ts";
 import { IMPLICIT_LEG_MAX_MIN } from "../validate.ts";
 import { NOT_A_MEAL, STAGES } from "./balance.ts";
-import type { Constraints } from "./constraints.ts";
+import type { Constraints, Interest } from "./constraints.ts";
+import { visitCategories } from "./interests.ts";
 import type { Candidate, Plan, PlanDay, PlanStop, Slot } from "./plan.ts";
 import { restedMinutes } from "./rests.ts";
 import { DAY_START, HOME_BY_MIN, SLOT_WINDOW } from "./schedule.ts";
+import { fame, MAX_OF_A_KIND } from "./variety.ts";
 
 // The plan of last resort, when the model has failed twice. No model, no
 // hand-authored templates (curated place ids differ between databases): a
@@ -35,7 +38,9 @@ const DAY_SHAPE: Record<Pace, [Slot, PlanStop["kind"]][]> = {
   packed: [
     ["morning", "visit"],
     ["morning", "visit"],
+    ["morning", "visit"],
     ["midday", "meal"],
+    ["afternoon", "visit"],
     ["afternoon", "visit"],
     ["afternoon", "visit"],
     ["evening", "meal"],
@@ -47,7 +52,17 @@ const VISIT_MINUTES: Partial<Record<Candidate["group"], number>> = {
   culture: 90,
   nature: 150,
 };
-/** A must-see of a kind not otherwise visited (a winery, a market): an hour. */
+/**
+ * The food worth going to for itself. The rest of its group is where meals
+ * are had, and a traveller who chose food came for these.
+ */
+const TASTING_MINUTES: Partial<Record<string, number>> = {
+  tastings: 90,
+  markets: 45,
+};
+const visitMinutes = (p: Candidate) =>
+  VISIT_MINUTES[p.group] ?? TASTING_MINUTES[sightKind(p.category) ?? ""];
+/** A must-see of a kind not otherwise visited: an hour. */
 const MUST_SEE_MINUTES = 60;
 const MEAL_MINUTES: Partial<Record<Slot, number>> = {
   morning: 45,
@@ -87,6 +102,20 @@ const wellRatedNear = (here: LonLat | null, p: Candidate) =>
   !!p.rating &&
   ratingScore(p.rating) >= WELL_RATED &&
   (!here || haversineM(here, p.lonLat) <= WALK_FOR_RATING_M);
+
+// What each thing about a visit is worth beside the others, in the units of
+// `popularity` (0 for a sight nobody knows, about 4 for the one a town is known
+// for). Distance counts, but does not decide: the nearest garden to the hotel
+// is not what anybody came to Kutaisi for.
+/** Each visit of the same kind already that day, and already in the trip. */
+const SAME_KIND_TODAY = 2;
+const SAME_KIND_BEFORE = 0.5;
+/** Each visit an interest has had more than the one that has had fewest. */
+const INTEREST_AHEAD = 0.75;
+/** Somewhere the traveller has been on another trip. */
+const BEEN_BEFORE = 2;
+/** Each kilometre from the stop before. */
+const PER_KM = 0.15;
 
 const minutesOf = (hhmm: string) =>
   Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
@@ -138,6 +167,8 @@ export function fallbackPlan(
   exclude: ReadonlySet<string> = new Set(),
   /** Where long drives rest, which makes them longer (rests.ts). */
   stations: readonly Candidate[] = [],
+  /** Where the traveller has been on other trips: somewhere new comes first. */
+  seen: ReadonlySet<string> = new Set(),
 ): Plan {
   const driving = (from: LonLat, to: LonLat) =>
     straightLineTravel.minutes(from, to) > IMPLICIT_LEG_MAX_MIN
@@ -147,8 +178,7 @@ export function fallbackPlan(
   // Asked for by name: visited first, whatever kind of place it is.
   const required = new Set(c.mustSee.map((s) => s.id));
   const visitable = (p: Candidate) =>
-    required.has(p.id) ||
-    (VISIT_MINUTES[p.group] !== undefined && !notASight(p));
+    required.has(p.id) || (visitMinutes(p) !== undefined && !notASight(p));
   const liked = (p: Candidate) =>
     c.interests.length === 0 ||
     (c.interests as readonly string[]).includes(p.group);
@@ -191,6 +221,37 @@ export function fallbackPlan(
         byId(a, b),
     )[0];
 
+  const kindsBefore = new Map<string, number>();
+  const interestVisits = new Map<Interest, number>(
+    c.interests.map((i) => [i, 0]),
+  );
+  const interestsOf = (p: Candidate) =>
+    c.interests.filter((i) =>
+      (visitCategories[i] as readonly string[]).includes(p.category),
+    );
+  /** How little a visit adds to the trip so far: the lowest is the next stop. */
+  const staleness = (
+    p: Candidate,
+    from: LonLat | null,
+    today: readonly (string | null)[],
+  ) => {
+    const kind = sightKind(p.category);
+    const fewest = interestVisits.size
+      ? Math.min(...interestVisits.values())
+      : 0;
+    const ahead = interestsOf(p).map(
+      (i) => (interestVisits.get(i) ?? 0) - fewest,
+    );
+    return (
+      SAME_KIND_TODAY * today.filter((k) => k && k === kind).length +
+      SAME_KIND_BEFORE * (kindsBefore.get(kind ?? "") ?? 0) +
+      INTEREST_AHEAD * (ahead.length ? Math.min(...ahead) : 0) +
+      (seen.has(p.id) ? BEEN_BEFORE : 0) +
+      (from ? (haversineM(from, p.lonLat) / 1000) * PER_KM : 0) -
+      fame(p)
+    );
+  };
+
   const whereabouts = (area: string) =>
     stayFor.get(area)?.lonLat ?? destination(area)?.lonLat ?? null;
 
@@ -198,6 +259,16 @@ export function fallbackPlan(
     const stay = stayFor.get(area);
     let here: LonLat | null = stay?.lonLat ?? null;
     const stops: PlanStop[] = [];
+    /** The kinds of sight the day has so far. */
+    const today: (string | null)[] = [];
+    /** A third church in a day is an afternoon better left free. */
+    const enoughOf = (p: Candidate) => {
+      const kind = sightKind(p.category);
+      return (
+        kind !== null &&
+        today.filter((k) => k === kind).length >= MAX_OF_A_KIND[c.pace]
+      );
+    };
     const shape = DAY_SHAPE[c.pace];
 
     // The day the trip moves on starts with the drive, and whatever part of
@@ -256,18 +327,25 @@ export function fallbackPlan(
       const moreInSlot = shape
         .slice(index + 1)
         .some(([s, k]) => s === slot && k === "visit");
-      const long = (p: Candidate) =>
-        (VISIT_MINUTES[p.group] ?? 0) > LONG_VISIT_MIN;
+      const long = (p: Candidate) => (visitMinutes(p) ?? 0) > LONG_VISIT_MIN;
 
       const pick =
         kind === "visit"
           ? nearest(
               here,
-              inArea(area).filter((p) => visitable(p) && !usedVisits.has(p.id)),
+              inArea(area).filter(
+                (p) =>
+                  visitable(p) &&
+                  !usedVisits.has(p.id) &&
+                  (required.has(p.id) || !enoughOf(p)),
+              ),
               (p) =>
-                (required.has(p.id) ? -4 : 0) +
-                (liked(p) ? 0 : 2) +
-                (moreInSlot && long(p) ? 1 : 0),
+                // Must-sees, then what they enjoy, then what fits the slot,
+                // each before anything about how good a stop it is.
+                (required.has(p.id) ? -4000 : 0) +
+                (liked(p) ? 0 : 2000) +
+                (moreInSlot && long(p) ? 1000 : 0) +
+                staleness(p, here, today),
             )
           : nearest(
               here,
@@ -285,7 +363,7 @@ export function fallbackPlan(
       if (!pick) continue;
       const durationMin =
         kind === "visit"
-          ? (VISIT_MINUTES[pick.group] ?? MUST_SEE_MINUTES)
+          ? (visitMinutes(pick) ?? MUST_SEE_MINUTES)
           : (MEAL_MINUTES[slot] ?? 60);
       const begins = Math.max(
         free,
@@ -303,6 +381,14 @@ export function fallbackPlan(
       }
       free = begins + durationMin + BETWEEN_STOPS_MIN;
       (kind === "visit" ? usedVisits : usedMeals).add(pick.id);
+      if (kind === "visit") {
+        const sight = sightKind(pick.category);
+        today.push(sight);
+        kindsBefore.set(sight ?? "", (kindsBefore.get(sight ?? "") ?? 0) + 1);
+        for (const i of interestsOf(pick)) {
+          interestVisits.set(i, (interestVisits.get(i) ?? 0) + 1);
+        }
+      }
       stops.push({ placeId: pick.id, slot, kind, durationMin });
       here = pick.lonLat;
     }

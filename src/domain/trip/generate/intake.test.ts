@@ -26,6 +26,7 @@ const unchanged = {
   children: null,
   mobility: null,
   budgetEur: null,
+  budgetPer: null,
   ownCar: null,
   freeNights: null,
   home: null,
@@ -626,5 +627,32 @@ describe("a home the traveller names", () => {
     );
     assert.equal(turn?.home, "Amaghleba");
     assert.equal(readIntake(unchanged, initialState(TODAY), TODAY)?.home, null);
+  });
+});
+
+describe("a budget by the day", () => {
+  const TODAY_ = "2026-10-07";
+  const turn = readIntake(
+    {
+      ...unchanged,
+      budgetEur: 50,
+      budgetPer: "person-day",
+      days: 4,
+      adults: 2,
+    },
+    initialState(TODAY_),
+    TODAY_,
+  );
+
+  test("is multiplied out here, not by the model", () => {
+    assert.equal(turn?.state.constraints.budgetEur, 400);
+  });
+
+  test("follows the days and the party, until a figure for the trip replaces it", () => {
+    assert.ok(turn);
+    const longer = applyEdit(turn.state, { days: 6 });
+    assert.equal(longer.constraints.budgetEur, 600);
+    const fixed = applyEdit(longer, { budgetEur: 500 });
+    assert.equal(applyEdit(fixed, { days: 2 }).constraints.budgetEur, 500);
   });
 });

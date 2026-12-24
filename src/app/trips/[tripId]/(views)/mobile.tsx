@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { plural } from "@/domain/plural";
 import { MobileHeader } from "@/features/chrome";
 import { CommandBar } from "@/features/command-bar";
 import { DayStrip } from "@/features/day-strip";
@@ -179,7 +180,9 @@ export function ActiveTripMobile({ view }: { view: OverviewView }) {
                       : day.stamp}
               </Eyebrow>
               <Title className="text-[16px]">
-                {all ? `${trip.dayCount} days` : (now?.title ?? day.summary)}
+                {all
+                  ? plural(trip.dayCount, "day")
+                  : (now?.title ?? day.summary)}
               </Title>
             </div>
             {view.next ? (
