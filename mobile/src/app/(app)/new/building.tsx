@@ -35,7 +35,7 @@ const POLL_MS = 3000;
 const MAX_LOST = 20;
 
 /** The request never got an answer, as opposed to getting a bad one. */
-const dropped = (e: unknown) => e instanceof TypeError;
+const dropped = (e: unknown) => statusOf(e) === undefined;
 
 /** What is being done, in the order it is done. Not a progress report. */
 const STEPS = [
