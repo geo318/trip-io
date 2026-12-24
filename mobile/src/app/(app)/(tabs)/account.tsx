@@ -15,6 +15,7 @@ import {
   Button,
   Card,
   Eyebrow,
+  Field,
   Heading,
   Notice,
   Screen,
@@ -26,6 +27,9 @@ export default function Account() {
   const [push, setPush] = useState<Reach | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [password, setPassword] = useState("");
+  const [refused, setRefused] = useState<string | null>(null);
 
   // Read again on every return: permission is given and taken away in the
   // phone's settings, which is outside the app.
@@ -63,6 +67,27 @@ export default function Account() {
     // a failure here has still signed them out.
     await authClient.signOut().catch(() => undefined);
     setBusy(false);
+  };
+
+  const deleteAccount = async () => {
+    setBusy(true);
+    setRefused(null);
+    try {
+      // The account's phones go with it on the server, so there is no token to
+      // release first: a wrong password must leave notifications as they were.
+      const { error } = await authClient.deleteUser({ password });
+      if (error) {
+        setRefused(error.message ?? "That did not work. Try again.");
+        return;
+      }
+      await unregisterPush();
+      // The session is gone from the server; this drops it from the phone.
+      await authClient.signOut().catch(() => undefined);
+    } catch {
+      setRefused("Could not reach trip.io. Check your connection.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -133,6 +158,54 @@ export default function Account() {
         onPress={signOut}
         busy={busy}
       />
+
+      <Eyebrow>Your data</Eyebrow>
+      <Card>
+        {deleting ? (
+          <>
+            <Body>
+              This deletes your account, your trips, your saved places and your
+              watches. It cannot be undone.
+            </Body>
+            <Field
+              label="Password"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              autoComplete="current-password"
+              textContentType="password"
+            />
+            {refused ? <Notice tone="alert">{refused}</Notice> : null}
+            <Button
+              label="Delete my account"
+              onPress={deleteAccount}
+              busy={busy}
+              disabled={!password}
+            />
+            <Button
+              label="Keep it"
+              variant="secondary"
+              onPress={() => {
+                setDeleting(false);
+                setPassword("");
+                setRefused(null);
+              }}
+              disabled={busy}
+            />
+          </>
+        ) : (
+          <>
+            <Body muted>
+              Delete your account and every trip in it, for good.
+            </Body>
+            <Button
+              label="Delete account"
+              variant="secondary"
+              onPress={() => setDeleting(true)}
+            />
+          </>
+        )}
+      </Card>
     </Screen>
   );
 }

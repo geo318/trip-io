@@ -4,7 +4,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { anonymous } from "better-auth/plugins/anonymous";
 import { db } from "../dal/client.ts";
 import { account, session, user, verification } from "../dal/schema/index.ts";
-import { reassignTrips } from "../dal/trips.ts";
+import { deleteTripsOf, reassignTrips } from "../dal/trips.ts";
 
 let instance: ReturnType<typeof build> | undefined;
 
@@ -55,6 +55,15 @@ function build() {
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
+    },
+    // Deleting an account deletes what it made. The trips go first: the user's
+    // own row only sets their owner to null. Better Auth asks for the password,
+    // or for a sign-in within the last day when there is none (Google).
+    user: {
+      deleteUser: {
+        enabled: true,
+        beforeDelete: (user) => deleteTripsOf(user.id),
+      },
     },
     // The native shell signs in over the same endpoints, carrying its session
     // in a cookie it keeps in the keychain. Its requests come from the app's

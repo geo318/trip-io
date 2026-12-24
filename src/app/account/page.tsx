@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { DeleteAccount } from "@/features/delete-account";
 import { SignOutButton } from "@/features/sign-out-button";
 import { SiteFrame } from "@/features/site-frame";
 import { getAuth } from "@/infra/auth.ts";
@@ -130,6 +131,15 @@ export default async function AccountPage() {
             <ThemeSegmented />
           </Card>
         </section>
+
+        {user && !guest ? (
+          <section className="flex flex-col gap-2.5">
+            <SectionRule>Your data</SectionRule>
+            <Card className="overflow-hidden">
+              <DeleteAccount />
+            </Card>
+          </section>
+        ) : null}
       </AccountColumn>
     </SiteFrame>
   );
