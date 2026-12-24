@@ -1,4 +1,5 @@
 import { logger, schedules, task } from "@trigger.dev/sdk";
+import { runPass, type StageReports } from "./run-stages.ts";
 
 // The watch pipeline's clock, and only the clock.
 //
@@ -65,13 +66,12 @@ const required = (name: string): string => {
   return value;
 };
 
-export type StageReports = Record<string, unknown>;
-
 /**
  * One pass of the pipeline. The handlers are a sequence, not three independent
  * jobs — sense writes the events match joins, match queues the jobs drain runs
  * — so they go in one task rather than three schedules. It also costs one of
- * the free tier's ten schedules instead of three.
+ * the free tier's ten schedules instead of three. A stage that fails does not
+ * stop the rest; the pass fails at the end (src/trigger/run-stages.ts).
  */
 async function runStages(
   stages: readonly string[] = STAGES,
@@ -79,29 +79,22 @@ async function runStages(
   const base = required("APP_URL").replace(/\/$/, "");
   const secret = required("CRON_SECRET");
 
-  const reports: StageReports = {};
-
-  for (const stage of stages) {
-    const response = await fetch(`${base}/api/cron/${stage}`, {
-      headers: { authorization: `Bearer ${secret}` },
-    });
-    const body = await response.json().catch(() => null);
-
-    if (!response.ok) {
-      // Thrown, not swallowed: a stage that fails silently for a week is how
-      // you discover the watch layer stopped watching from a traveller.
-      throw new Error(
-        `${stage} returned ${response.status}: ${JSON.stringify(body)}`,
-      );
-    }
-
-    reports[stage] = body;
+  return runPass(
+    stages,
+    async (stage) => {
+      const response = await fetch(`${base}/api/cron/${stage}`, {
+        headers: { authorization: `Bearer ${secret}` },
+      });
+      return {
+        ok: response.ok,
+        status: response.status,
+        body: await response.json().catch(() => null),
+      };
+    },
     // In Phase 3 the logs are the product — nothing is delivered, so this run
     // history is how the system gets watched before it may speak.
-    logger.info(`cron/${stage}`, { body });
-  }
-
-  return reports;
+    (stage, body) => logger.info(`cron/${stage}`, { body }),
+  );
 }
 
 /**
