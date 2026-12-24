@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { CalmEyebrow, CalmMark } from "@/features/advisory";
 import { MobileHeader } from "@/features/chrome";
 import { CommandBar } from "@/features/command-bar";
 import { DayStrip } from "@/features/day-strip";
@@ -9,6 +8,7 @@ import {
   UndoButton,
 } from "@/features/trip-actions";
 import { dayHref } from "@/features/trip-links";
+import { CalmEyebrow, CalmMark } from "@/features/watch-calm";
 import { WatchPassCard } from "@/features/watch-pass";
 import { ButtonLink } from "@/ui/button";
 import { Divider, Panel } from "@/ui/card";

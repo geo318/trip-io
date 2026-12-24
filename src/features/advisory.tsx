@@ -1,11 +1,11 @@
 import type { Advisory, Opportunity } from "@/data/trip";
 import { Button, ButtonLink, QuietAction } from "@/ui/button";
 import { Divider, EvidenceRow, Panel } from "@/ui/card";
-import { cx } from "@/ui/cx";
 import { Dot } from "@/ui/dot";
 import { Icon } from "@/ui/icon";
 import { Display, Eyebrow, Num, Prose, Title } from "@/ui/text";
 import { KeepPlanAction } from "./trip-actions";
+import { CalmEyebrow, CalmMark } from "./watch-calm";
 
 /**
  * The interrupt card — the one thing on screen asking for a decision.
@@ -102,28 +102,6 @@ export function OpportunityCard({
         </div>
       </div>
     </Panel>
-  );
-}
-
-/** The all-clear's tick, or a plain mark where nothing is checked yet. */
-export function CalmMark({ watched }: { watched: boolean }) {
-  return (
-    <span
-      className={cx(
-        "flex size-[26px] shrink-0 items-center justify-center rounded-full",
-        watched ? "bg-ok-tint text-ok" : "bg-fill text-ink-faint",
-      )}
-    >
-      <Icon name={watched ? "check" : "info"} size={14} strokeWidth={2.2} />
-    </span>
-  );
-}
-
-export function CalmEyebrow({ watched }: { watched: boolean }) {
-  return watched ? (
-    <Eyebrow tone="ok">Nothing needs your attention</Eyebrow>
-  ) : (
-    <Eyebrow>Not watching yet</Eyebrow>
   );
 }
 
