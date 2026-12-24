@@ -1,6 +1,7 @@
 import { SectionRule } from "@/ui/card";
 import { cx } from "@/ui/cx";
 import { Display, Eyebrow, Num } from "@/ui/text";
+import { WideOnly } from "@/ui/wide-only";
 
 // The Trip tab's frame, drawn by the page once it has the trip and by its
 // loading state before. The same component draws both, so the skeleton has
@@ -84,7 +85,7 @@ export function WholeTripShell({
 
         <aside className="hidden w-[460px] shrink-0 flex-col border-l border-hairline bg-surface lg:flex">
           <div className="relative h-[470px] overflow-hidden border-b border-hairline">
-            {map}
+            <WideOnly>{map}</WideOnly>
           </div>
           <div className="flex flex-col gap-4 px-[26px] py-[22px]">
             <SectionRule>Across the whole trip</SectionRule>
