@@ -1,11 +1,10 @@
 import { recordCheck } from "../dal/checks.ts";
-import { enqueue } from "../dal/jobs.ts";
 import {
   insertProposal,
   markNotified,
   unnotifiedProposals,
 } from "../dal/road-reports.ts";
-import { loadItem, markItem, storeItems } from "../dal/source-items.ts";
+import { loadItem, markItem, storeAndQueue } from "../dal/source-items.ts";
 import { describeStored } from "../domain/watch/road.ts";
 import {
   NOTICE_REPORTER_NAME,
@@ -55,30 +54,25 @@ export async function senseRoadNotices(
       error: (error as Error).message,
     };
   }
-  const byUrl = new Map(notices.map((n) => [noticeUrl(n), n]));
-  const ids = await storeItems(
+  const queued = await storeAndQueue(
     NOTICE_SOURCE,
     "ka",
+    ROAD_NOTICE_JOB,
     notices.map((n) => ({
       url: noticeUrl(n),
       text: noticeText(n),
       publishedAt: n.publishedAt,
+      // The department's status is not in the stored text; it travels with the
+      // job.
+      payload: {
+        noticeId: n.id,
+        status: n.status,
+        publishedAt: n.publishedAt,
+      },
     })),
   );
-  for (const itemId of ids) {
-    const item = await loadItem(itemId);
-    const notice = item ? byUrl.get(item.url) : undefined;
-    if (!notice) continue;
-    // The department's status is not in the stored text; it travels with the job.
-    await enqueue(ROAD_NOTICE_JOB, {
-      itemId,
-      noticeId: notice.id,
-      status: notice.status,
-      publishedAt: notice.publishedAt,
-    });
-  }
   await recordCheck(NOTICE_SOURCE, new Date().toISOString());
-  return { fetched: notices.length, queued: ids.length, failed: 0 };
+  return { fetched: notices.length, queued, failed: 0 };
 }
 
 export type ProposeDeps = {

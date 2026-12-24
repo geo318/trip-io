@@ -1,12 +1,11 @@
 import { recordCheck } from "../dal/checks.ts";
 import { streetCluster, upsertCorroborated } from "../dal/events.ts";
-import { enqueue } from "../dal/jobs.ts";
 import {
   loadItem,
   markItem,
   type NewItem,
   regionSlugs,
-  storeItems,
+  storeAndQueue,
 } from "../dal/source-items.ts";
 import { toWorldEvent } from "../domain/watch/event.ts";
 import type { Extractor, Translator } from "../domain/watch/extraction.ts";
@@ -70,14 +69,18 @@ export async function senseNews(deps: SenseNewsDeps = {}): Promise<NewsReport> {
         text: itemText(i),
         publishedAt: i.publishedAt,
       }));
-      const ids = await storeItems(source.id, source.language, fresh);
-      for (const itemId of ids) await enqueue(EXTRACT_JOB, { itemId });
+      const stored = await storeAndQueue(
+        source.id,
+        source.language,
+        EXTRACT_JOB,
+        fresh,
+      );
       await recordCheck(source.id, new Date().toISOString());
-      queued += ids.length;
+      queued += stored;
       bySource.push({
         source: source.id,
         fetched: items.length,
-        stored: ids.length,
+        stored,
       });
     } catch (error) {
       // One outlet being down must not cost the others their poll.
