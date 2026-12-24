@@ -1,9 +1,12 @@
 import { SplashScreen, Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
+import { AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { authClient } from "~/auth";
 import { baseUrl } from "~/config";
+import { onForeground } from "~/foreground";
+import { finishRelease } from "~/push";
 import { Body, Notice, Screen, Title } from "~/ui";
 
 // Keep the splash up until the stored session has been read: without that the
@@ -16,6 +19,14 @@ export default function RootLayout() {
   useEffect(() => {
     if (!isPending) SplashScreen.hide();
   }, [isPending]);
+
+  // A sign-out made with no connection may have left push to turn off.
+  const signedOut = !isPending && !session;
+  useEffect(() => {
+    if (!signedOut) return;
+    void finishRelease();
+    return onForeground(AppState, () => void finishRelease());
+  }, [signedOut]);
 
   if (isPending) return null;
 

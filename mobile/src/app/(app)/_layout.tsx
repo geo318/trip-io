@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { onForeground } from "~/foreground";
 import {
+  forgetLastTap,
   pushAsked,
   pushState,
   registerForPush,
@@ -36,6 +37,8 @@ export default function AppLayout() {
     if (!id || key === opened.current) return;
     opened.current = key;
     router.push({ pathname: "/alerts/[id]", params: { id } });
+    // Answered: this layout is new at each sign-in, and must not open it again.
+    forgetLastTap();
   }, [response, router]);
 
   // On launch: a phone that can already be reached says it is still here; one

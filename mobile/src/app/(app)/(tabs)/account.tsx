@@ -59,7 +59,9 @@ export default function Account() {
     // sign it out, and the next person to hold this phone must not receive the
     // last one's interrupts.
     await unregisterPush();
-    await authClient.signOut();
+    // The client drops the session from the phone before it asks the server, so
+    // a failure here has still signed them out.
+    await authClient.signOut().catch(() => undefined);
     setBusy(false);
   };
 
@@ -122,9 +124,7 @@ export default function Account() {
           </Body>
         ) : null}
       </Card>
-      {notice && push !== "on" ? (
-        <Notice tone="alert">{notice}</Notice>
-      ) : null}
+      {notice && push !== "on" ? <Notice tone="alert">{notice}</Notice> : null}
 
       <Body faint>The app follows your phone’s light or dark setting.</Body>
       <Button

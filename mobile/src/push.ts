@@ -16,9 +16,13 @@ import { turns, within } from "~/turns";
 
 const TOKEN_KEY = "trip-io.push-token";
 const ASKED_KEY = "trip-io.push-asked";
+/** Set while a signed-out phone may still be receiving push. */
+const RELEASE_KEY = "trip-io.push-release";
 
 /** How long a registration may take before it counts as failed. */
 const REGISTER_MS = 15_000;
+/** How long signing out waits for push to be turned off. */
+const SIGN_OUT_MS = 5_000;
 
 // One at a time: iOS fails an earlier request for the token when a second is
 // made, and two screens may ask as the app comes back.
@@ -112,6 +116,8 @@ async function sendToken(projectId: string): Promise<void> {
     }),
   );
   await SecureStore.setItemAsync(TOKEN_KEY, token);
+  // The token is this person's now; nothing of the last one's is left to drop.
+  await SecureStore.deleteItemAsync(RELEASE_KEY);
 }
 
 /** Whether an alert can reach this phone, as far as is known now. */
@@ -133,19 +139,64 @@ export async function connectPush(): Promise<Reach> {
 
 /**
  * Sign this phone out of push. Called before the session ends, because the
- * server only lets a token's own user unregister it. A failure is swallowed:
- * someone who cannot reach the server must still be able to sign out, and a
- * dead token is disabled by the push service on its first refusal.
+ * server only lets a token's own user unregister it. The phone is released as
+ * well, so that someone who signs out with no connection does not leave their
+ * alerts coming to it. Neither may hold up signing out: both are given a few
+ * seconds, and a failure is swallowed.
  */
 export async function unregisterPush(): Promise<void> {
+  if (!canReceive()) return;
+  forgetLastTap();
+  await Promise.allSettled([
+    within(SIGN_OUT_MS, withdrawToken()),
+    within(SIGN_OUT_MS, inTurn(releasePhone)),
+  ]);
+}
+
+async function withdrawToken(): Promise<void> {
+  const token = await SecureStore.getItemAsync(TOKEN_KEY);
+  if (!token) return;
+  await SecureStore.deleteItemAsync(TOKEN_KEY);
+  await read(client().devices.unregister.$post({ json: { token } }));
+}
+
+/**
+ * Stop the phone itself from receiving push, whatever the server believes. The
+ * library is told too: left alone, it asks for a token again at every launch.
+ * Android can only give its token up with a connection, so what is unfinished
+ * is written down for `finishRelease`.
+ */
+async function releasePhone(): Promise<void> {
+  registered = false;
+  await SecureStore.setItemAsync(RELEASE_KEY, "1");
+  await Promise.all([
+    Notifications.setAutoServerRegistrationEnabledAsync(false),
+    Notifications.unregisterForNotificationsAsync(),
+  ]);
+  await SecureStore.deleteItemAsync(RELEASE_KEY);
+}
+
+/** While nobody is signed in: finish a release that signing out could not. */
+export async function finishRelease(): Promise<void> {
+  if (!canReceive()) return;
+  await inTurn(async () => {
+    registered = false;
+    if ((await SecureStore.getItemAsync(RELEASE_KEY)) === "1") {
+      await releasePhone();
+    }
+  }).catch(() => undefined);
+}
+
+/**
+ * Drop the last tapped notification. The system keeps it, and would hand it to
+ * the next screen that asks: the same alert, opened again at the next sign-in.
+ */
+export function forgetLastTap() {
   try {
-    const token = await SecureStore.getItemAsync(TOKEN_KEY);
-    if (!token) return;
-    await read(client().devices.unregister.$post({ json: { token } }));
+    Notifications.clearLastNotificationResponse();
   } catch {
-    // See above.
+    // A platform with no notifications has none to forget.
   }
-  await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => undefined);
 }
 
 /** Whether the app has already explained push and asked, once. */
