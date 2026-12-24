@@ -284,6 +284,41 @@ export function createTrip(
   return insertTrip(header, userId);
 }
 
+/** Carries a refusal out of a transaction, so that it is rolled back. */
+class Refused extends Error {
+  readonly failure: AppendFailure;
+  constructor(failure: AppendFailure) {
+    super(failure.code);
+    this.failure = failure;
+  }
+}
+
+/**
+ * A trip and its first patch, together or not at all: a plan the store refuses
+ * must not leave an empty trip in the traveller's list.
+ */
+export async function createTripWith(
+  header: TripDoc["trip"],
+  userId: string | null,
+  patch: Omit<AppendInput, "tripId" | "parentId">,
+): Promise<(AppendSuccess & { tripId: string }) | AppendFailure> {
+  try {
+    return await withTransaction(async (tx) => {
+      const tripId = await insertTrip(header, userId, tx);
+      const written = await appendPatchIn(tx, {
+        ...patch,
+        tripId,
+        parentId: null,
+      });
+      if (!written.ok) throw new Refused(written);
+      return { ...written, tripId };
+    });
+  } catch (error) {
+    if (error instanceof Refused) return error.failure;
+    throw error;
+  }
+}
+
 /**
  * The same trip on new dates: every stop moved by the same number of days,
  * under new ids, as a new trip the traveller owns. "Plan it again" on Saved.
@@ -314,17 +349,14 @@ export async function duplicateTrip(
     ]),
   );
 
-  const copy = await createTrip(header, userId);
-  const written = await appendPatch({
-    tripId: copy,
-    parentId: null,
+  const written = await createTripWith(header, userId, {
     intent: `Copied from ${source.doc.trip.title}`,
     ops: addAllOps({ trip: header, nodes }),
     author: "user",
     acceptedBy: userId,
     meta: { copiedFrom: tripId },
   });
-  return written.ok ? { ok: true, tripId: copy } : written;
+  return written.ok ? { ok: true, tripId: written.tripId } : written;
 }
 
 /** The whole document as one patch: how a generated plan enters the log. */

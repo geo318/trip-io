@@ -53,8 +53,7 @@ import { computeRoute, type RouteLimits } from "./route.ts";
 import {
   type AppendFailure,
   addAllOps,
-  appendPatch,
-  createTrip,
+  createTripWith,
 } from "./trip-document.ts";
 
 // Generating a trip: gather what the planner may choose from, run the pipeline,
@@ -365,24 +364,23 @@ export async function generateTrip(
     return { ok: false, reason: "cancelled" };
   }
 
-  const tripId = await createTrip(tripHeaderFor(wanted), userId);
-  await recordGeneration(tripId, key, result.source, result.attempts);
-
   // The generated plan enters the log as its own patch, and is validated once
   // more on the way in — the store trusts nothing it didn't check itself.
-  const written = await appendPatch({
-    tripId,
-    parentId: null,
+  const written = await createTripWith(tripHeaderFor(wanted), userId, {
     intent: "Generated plan",
     ops: addAllOps(result.doc),
     author: "system",
     meta: { source: result.source },
   });
-  if (!written.ok) return { ok: false, reason: "rejected", failure: written };
+  if (!written.ok) {
+    await recordGeneration(null, key, "failed", result.attempts);
+    return { ok: false, reason: "rejected", failure: written };
+  }
+  await recordGeneration(written.tripId, key, result.source, result.attempts);
 
   return {
     ok: true,
-    tripId,
+    tripId: written.tripId,
     source: result.source,
     head: written.patchId,
     doc: written.doc,

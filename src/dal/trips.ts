@@ -109,8 +109,9 @@ export async function loadTripRef(tripId: string): Promise<TripRef | null> {
 export async function insertTrip(
   header: TripDoc["trip"],
   userId: string | null,
+  conn: Queryable = db,
 ): Promise<string> {
-  const rows = await db.execute(sql`
+  const rows = await conn.execute(sql`
     INSERT INTO trip (user_id, title, starts_at, ends_at, party, pace, budget, prefs)
     VALUES (${userId}, ${header.title}, ${header.startsAt}, ${header.endsAt},
             ${JSON.stringify(header.party)}::jsonb, ${header.pace}, ${header.budget},
