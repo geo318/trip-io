@@ -28,13 +28,32 @@ import { readRoadNotice } from "../infra/openai-road.ts";
 export const ROAD_NOTICE_JOB = "road-notice";
 export const NOTICE_SOURCE = "georoad";
 
-export type SenseRoadsReport = { fetched: number; queued: number };
+export type SenseRoadsReport = {
+  fetched: number;
+  queued: number;
+  failed: number;
+  error?: string;
+};
 
-/** Fetch the newest page and queue a read of each notice not seen before. */
+/**
+ * Fetch the newest page and queue a read of each notice not seen before. The
+ * department's site being down is reported, as a news outlet's is, rather than
+ * thrown: it is an ordinary hour, and the next one asks again.
+ */
 export async function senseRoadNotices(
   deps: { fetch?: (pages: number) => Promise<RoadNotice[]> } = {},
 ): Promise<SenseRoadsReport> {
-  const notices = await (deps.fetch ?? fetchNotices)(1);
+  let notices: RoadNotice[];
+  try {
+    notices = await (deps.fetch ?? fetchNotices)(1);
+  } catch (error) {
+    return {
+      fetched: 0,
+      queued: 0,
+      failed: 1,
+      error: (error as Error).message,
+    };
+  }
   const byUrl = new Map(notices.map((n) => [noticeUrl(n), n]));
   const ids = await storeItems(
     NOTICE_SOURCE,
@@ -57,7 +76,7 @@ export async function senseRoadNotices(
       publishedAt: notice.publishedAt,
     });
   }
-  return { fetched: notices.length, queued: ids.length };
+  return { fetched: notices.length, queued: ids.length, failed: 0 };
 }
 
 export type ProposeDeps = {
