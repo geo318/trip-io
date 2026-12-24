@@ -52,6 +52,9 @@ const SEARCHES_PER_MINUTE = 40;
 const SEARCHES_PER_DAY = 400;
 /** A pick is a billed Place Details call and a new catalogue row. */
 const PICKS_PER_DAY = 30;
+/** For everyone: a guest session is free to make, so each new one is a new allowance. */
+const ALL_SEARCHES_PER_DAY = 10_000;
+const ALL_PICKS_PER_DAY = 500;
 
 export type SightSearch =
   | {
@@ -83,7 +86,8 @@ export async function searchSights(
     (await deps.count(`sights:user:${userId}:m`, 60, now)) >
       SEARCHES_PER_MINUTE ||
     (await deps.count(`sights:user:${userId}:d`, 86_400, now)) >
-      SEARCHES_PER_DAY
+      SEARCHES_PER_DAY ||
+    (await deps.count("sights:all:d", 86_400, now)) > ALL_SEARCHES_PER_DAY
   ) {
     return { ok: false, reason: "rate-limited" };
   }
@@ -129,9 +133,11 @@ export async function takeSight(
   overrides: Partial<SightSearchDeps> = {},
 ): Promise<SightPick> {
   const deps = { ...defaults(), ...overrides };
+  const now = deps.now();
   if (
-    (await deps.count(`sights:pick:${userId}:d`, 86_400, deps.now())) >
-    PICKS_PER_DAY
+    (await deps.count(`sights:pick:${userId}:d`, 86_400, now)) >
+      PICKS_PER_DAY ||
+    (await deps.count("sights:pick:all:d", 86_400, now)) > ALL_PICKS_PER_DAY
   ) {
     return { ok: false, reason: "rate-limited" };
   }
