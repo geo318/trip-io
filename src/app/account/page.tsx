@@ -46,7 +46,7 @@ export default async function AccountPage() {
   const guest = Boolean(user?.isAnonymous);
 
   return (
-    <SiteFrame tab="Profile" watch="none">
+    <SiteFrame tab="Profile">
       <AccountColumn>
         {unavailable ? (
           <Card accent="alert" tint className="flex items-start gap-3 p-4">

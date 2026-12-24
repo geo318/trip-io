@@ -136,7 +136,7 @@ export function ActiveTripMobile({ view }: { view: OverviewView }) {
       <MobileHeader
         trip={trip}
         day={day.route}
-        watch={view.forcePaused ? "paused" : "watching"}
+        paused={view.forcePaused}
       />
 
       <SheetStage

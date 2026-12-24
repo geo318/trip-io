@@ -5,7 +5,7 @@ import { AccountColumn } from "./column";
 // The account's own column and heading, and a card for each section it has.
 export default function Loading() {
   return (
-    <SiteFrame tab="Profile" watch="none">
+    <SiteFrame tab="Profile">
       <AccountColumn>
         {["You", "Plan", "Appearance"].map((label) => (
           <section
