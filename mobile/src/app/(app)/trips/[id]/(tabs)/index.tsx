@@ -139,7 +139,7 @@ export default function FullTrip() {
         <Line
           title="What I watch, and quiet hours"
           detail={
-            data.watch
+            data.watched && data.watch
               ? `At most ${data.watch.cap} interrupts on this trip`
               : "Not watched yet"
           }

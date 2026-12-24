@@ -77,9 +77,9 @@ export default function Today() {
       {error ? <Notice tone="alert">{error}</Notice> : null}
       <Row>
         <Chip
-          dot={screen.watch ? "ok" : "idle"}
+          dot={screen.watched ? "ok" : "idle"}
           label={
-            screen.watch
+            screen.watched
               ? `Watching${doc ? ` · ${doc.sources} sources` : ""}`
               : "Not watched"
           }

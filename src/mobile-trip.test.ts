@@ -48,7 +48,7 @@ const screen = (
   matches: [],
   places: { p1: { name: "Rooms" } },
   positions: { a: [44.6, 42.6], b: [44.62, 42.66] },
-  watch: { cap: 4 },
+  watched: true,
   ...extra,
 });
 
@@ -113,7 +113,7 @@ describe("the phone's trip model", () => {
     const past = daysOf(screen(), at("2026-09-20T00:00:00Z"));
     assert.deepEqual(past[0].watch, { tone: "idle", label: "Done" });
     const unwatched = daysOf(
-      screen({ watch: null }),
+      screen({ watched: false }),
       at("2026-09-10T00:00:00Z"),
     );
     assert.deepEqual(unwatched[0].watch, {

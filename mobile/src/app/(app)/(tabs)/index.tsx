@@ -209,9 +209,9 @@ function LiveTrip({ trip, screen }: { trip: Trip; screen?: TripScreen }) {
 
         {screen ? (
           <Row gap={7}>
-            <Dot tone={screen.watch ? "ok" : undefined} />
+            <Dot tone={screen.watched ? "ok" : undefined} />
             <Small mini faint>
-              {screen.watch
+              {screen.watched
                 ? `Watching${screen.lastCheck ? ` · last check ${ago(screen.lastCheck)}` : ""}`
                 : "Not watched yet"}
             </Small>

@@ -135,8 +135,8 @@ export default function TripMap() {
           {day ? <Eyebrow>{day.summary}</Eyebrow> : null}
         </View>
         <Chip
-          dot={paused || !data.watch ? "idle" : "ok"}
-          label={paused ? "Paused" : data.watch ? "Watching" : "Not watched"}
+          dot={paused || !data.watched ? "idle" : "ok"}
+          label={paused ? "Paused" : data.watched ? "Watching" : "Not watched"}
         />
       </Row>
 
@@ -209,7 +209,7 @@ export default function TripMap() {
             />
           </Row>
         </Card>
-      ) : data.watch ? (
+      ) : data.watched ? (
         <Card tone="ok" style={styles.state}>
           <Row>
             <View style={styles.grow}>

@@ -32,7 +32,9 @@ export type ModelScreen<N extends ModelNode, P> = {
   matches: readonly ModelMatch[];
   places: Record<string, P>;
   positions: Record<string, readonly number[]>;
-  watch: unknown;
+  /** Whether anything checks the trip: it holds a watch pass. Its settings
+   * (`watch`) exist either way, so they are never the sign of it. */
+  watched: boolean;
 };
 
 export type Stop<N extends ModelNode = ModelNode, P = unknown> = {
@@ -165,7 +167,7 @@ export function daysOf<N extends ModelNode, P>(
                 tone: "alert",
                 label: `${conflicts} ${conflicts === 1 ? "conflict" : "conflicts"}`,
               }
-            : screen.watch
+            : screen.watched
               ? { tone: "ok", label: "Clear" }
               : { tone: "idle", label: "Not watched" };
       const named = stops.filter((s) => s.node.kind !== "transfer");
