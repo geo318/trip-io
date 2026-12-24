@@ -1,10 +1,13 @@
 import { client, read } from "~/api";
 import {
+  calmFor,
   conflictLine,
   currentDay,
+  isOver,
   type ModelDay,
   type ModelStop,
   daysOf as modelDays,
+  noBriefing,
   phaseOf,
   pointsOf,
   stopDetail,
@@ -26,7 +29,16 @@ export type Place = TripScreen["places"][string];
 export type Stop = ModelStop<TripNode, Place>;
 export type Day = ModelDay<TripNode, Place>;
 
-export { conflictLine, currentDay, phaseOf, pointsOf, stopDetail };
+export {
+  calmFor,
+  conflictLine,
+  currentDay,
+  isOver,
+  noBriefing,
+  phaseOf,
+  pointsOf,
+  stopDetail,
+};
 
 /** The days that have stops, in order, each with its stops in time order. */
 export const daysOf = (screen: TripScreen, now?: number): Day[] =>

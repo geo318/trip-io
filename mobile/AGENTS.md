@@ -39,8 +39,9 @@ The app's API client is `hc<AppType>()` in `src/api.ts`, typed by the server's o
 ## Navigation & Routing
 
 Expo Router, with files under `src/app/`. `src/app/_layout.tsx` keeps the splash up until the stored
-session is read, then guards two groups with `Stack.Protected`: `(auth)` (sign in, sign up) when
-signed out, `(app)` when signed in. Inside `(app)`, one stack holds:
+session is read (not until the server confirms it), then guards two groups with `Stack.Protected`:
+`(auth)` (sign in, sign up) when signed out, `(app)` when signed in. Inside `(app)`, one stack
+holds:
 
 - `(tabs)`: home. Trips (the first-run composer when there are none), Explore, Saved, Profile.
 - `new` and `new/building`: the planner conversation and the build it asks for.
@@ -59,7 +60,12 @@ reads and decides; editing a day's stops stays on the web, and those screens lin
 
 Read through `client()` and `read()` in `src/api.ts` (`useLoad` in `src/use-load.ts` on a screen);
 `read` throws on anything but a 2xx, and `messageOf`/`bodyOf` turn that into words for the screen.
-Push is `src/push.ts`: register on every launch, unregister before signing out.
+`useLoad` reads again on focus and on every return from the background (`src/foreground.ts`).
+Push is `src/push.ts`: register on every launch and return, unregister before signing out, from the
+server and from the phone.
+
+A trip is watched when its screen says `watched`. `watch` is only its settings, which every trip with
+stops has: never say "watching" or "all clear" from those.
 
 A trip's screens read `/trips/:id/screen` through `loadScreen` in `src/trip.ts`, which also works
 out the days, stops and watch states from it. Build screens from the blocks in `src/ui.tsx`.

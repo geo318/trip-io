@@ -32,7 +32,9 @@ export type ModelScreen<N extends ModelNode, P> = {
   matches: readonly ModelMatch[];
   places: Record<string, P>;
   positions: Record<string, readonly number[]>;
-  watch: unknown;
+  /** Whether anything checks the trip: it holds a watch pass. Its settings
+   * (`watch`) exist either way, so they are never the sign of it. */
+  watched: boolean;
 };
 
 export type Stop<N extends ModelNode = ModelNode, P = unknown> = {
@@ -165,7 +167,7 @@ export function daysOf<N extends ModelNode, P>(
                 tone: "alert",
                 label: `${conflicts} ${conflicts === 1 ? "conflict" : "conflicts"}`,
               }
-            : screen.watch
+            : screen.watched
               ? { tone: "ok", label: "Clear" }
               : { tone: "idle", label: "Not watched" };
       const named = stops.filter((s) => s.node.kind !== "transfer");
@@ -205,6 +207,96 @@ export function phaseOf(
 ): "now" | "soon" | "done" {
   if (Date.parse(trip.endsAt) < now) return "done";
   return Date.parse(trip.startsAt) <= now ? "now" : "soon";
+}
+
+/** Whether the trip is behind the traveller: its last day with stops is. */
+export const isOver = (
+  day: Pick<Day, "state"> | undefined,
+  trip: { startsAt: string; endsAt: string },
+  now: number = Date.now(),
+): boolean => (day ? day.state === "past" : phaseOf(trip, now) === "done");
+
+export type Calm = {
+  tone: "ok" | "idle";
+  eyebrow: string;
+  headline: string;
+  note: string;
+};
+
+/**
+ * What a watched trip says when no card waits for an answer. "All clear" is a
+ * claim about today, so it is made only on the day itself, once something has
+ * been checked, and with nothing matched on it.
+ */
+export function calmFor(
+  day: Pick<Day, "state" | "stops"> | undefined,
+  checked: boolean,
+): Calm {
+  if (!day) {
+    return {
+      tone: "idle",
+      eyebrow: "Nothing to watch yet",
+      headline: "This trip has no stops",
+      note: "Add stops and I will start watching the weather and roads around them.",
+    };
+  }
+  if (day.state === "past") {
+    return {
+      tone: "idle",
+      eyebrow: "Finished",
+      headline: "This trip is behind you",
+      note: "There is nothing left to watch. The plan, and everything I told you, stay here.",
+    };
+  }
+  const touched = day.stops.filter((s) => s.conflict).length;
+  if (touched) {
+    return {
+      tone: "idle",
+      eyebrow: "No decision waiting",
+      headline: `I have matched something on ${touched} ${touched === 1 ? "stop" : "stops"}`,
+      note: "Each one is marked on its stop in the itinerary. If one needs a decision from you, I will ask.",
+    };
+  }
+  if (day.state === "today" && checked) {
+    return {
+      tone: "ok",
+      eyebrow: "Nothing needs you",
+      headline: "All clear for the rest of today",
+      note: "Weather and roads around today’s stops all hold. If that changes, I will tell you — you don’t need to check.",
+    };
+  }
+  return {
+    tone: "ok",
+    eyebrow: "Nothing needs you",
+    headline:
+      day.state === "today"
+        ? "Nothing changes today yet"
+        : "Nothing changes this day yet",
+    note: "I watch the weather and roads around every stop, and will tell you if something changes your plan.",
+  };
+}
+
+/** What the briefing screen says while there is no briefing to show. */
+export function noBriefing(state: { over: boolean; watched: boolean }): {
+  greeting: string;
+  note: string | null;
+} {
+  if (state.over) {
+    return {
+      greeting: "This trip is behind you, so there are no more briefings.",
+      note: null,
+    };
+  }
+  if (!state.watched) {
+    return {
+      greeting: "Briefings come with the watch layer.",
+      note: "This trip is not watched yet, so no briefing will be written for it.",
+    };
+  }
+  return {
+    greeting: "Your first briefing arrives at 07:30, Tbilisi time.",
+    note: "No briefing yet. The first one is written at 07:30 on a morning with stops.",
+  };
 }
 
 export type { Day as ModelDay, Stop as ModelStop };

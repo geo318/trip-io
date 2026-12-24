@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
-import { Linking } from "react-native";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
+import { AppState, Linking } from "react-native";
 import { authClient } from "~/auth";
+import { onForeground } from "~/foreground";
 import {
-  type PushState,
-  pushState,
+  connectPush,
+  pushReach,
+  type Reach,
   registerForPush,
   unregisterPush,
 } from "~/push";
@@ -20,15 +23,20 @@ import {
 
 export default function Account() {
   const { data: session } = authClient.useSession();
-  const [push, setPush] = useState<PushState | null>(null);
+  const [push, setPush] = useState<Reach | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const readPush = useCallback(
-    () => pushState().then(setPush, () => setPush("unavailable")),
-    [],
+  // Read again on every return: permission is given and taken away in the
+  // phone's settings, which is outside the app.
+  useFocusEffect(
+    useCallback(() => {
+      const readPush = () =>
+        void connectPush().then(setPush, () => setPush("unavailable"));
+      readPush();
+      return onForeground(AppState, readPush);
+    }, []),
   );
-  useEffect(() => void readPush(), [readPush]);
 
   const turnOn = async () => {
     setBusy(true);
@@ -40,8 +48,8 @@ export default function Account() {
     } catch {
       setNotice("Could not turn notifications on. Try again in a moment.");
     } finally {
+      setPush(await pushReach().catch(() => "unavailable" as const));
       setBusy(false);
-      void readPush();
     }
   };
 
@@ -51,7 +59,9 @@ export default function Account() {
     // sign it out, and the next person to hold this phone must not receive the
     // last one's interrupts.
     await unregisterPush();
-    await authClient.signOut();
+    // The client drops the session from the phone before it asks the server, so
+    // a failure here has still signed them out.
+    await authClient.signOut().catch(() => undefined);
     setBusy(false);
   };
 
@@ -65,11 +75,21 @@ export default function Account() {
 
       <Eyebrow>Notifications</Eyebrow>
       <Card>
+        {push === null ? <Body muted>Checking this phone…</Body> : null}
         {push === "on" ? (
           <Body>
             On. I will reach this phone when something changes on a trip. Set
             each trip’s limits and quiet hours from the trip.
           </Body>
+        ) : null}
+        {push === "disconnected" ? (
+          <>
+            <Body muted>
+              Allowed, but not connected. This phone is not registered with
+              trip.io, so I cannot reach it yet.
+            </Body>
+            <Button label="Try again" onPress={turnOn} busy={busy} />
+          </>
         ) : null}
         {push === "undetermined" ? (
           <>
@@ -104,7 +124,7 @@ export default function Account() {
           </Body>
         ) : null}
       </Card>
-      {notice ? <Notice tone="alert">{notice}</Notice> : null}
+      {notice && push !== "on" ? <Notice tone="alert">{notice}</Notice> : null}
 
       <Body faint>The app follows your phone’s light or dark setting.</Body>
       <Button

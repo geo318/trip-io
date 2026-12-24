@@ -20,7 +20,9 @@ const clock = new Intl.DateTimeFormat("en-GB", {
   minute: "2-digit",
   hourCycle: "h23",
 });
-const dateKey = new Intl.DateTimeFormat("en-CA", {
+// Read part by part (dayKeyOf): no locale promises a YYYY-MM-DD string, and a
+// phone's own Intl is not the one this was written against.
+const dateParts = new Intl.DateTimeFormat("en-GB", {
   timeZone: ZONE,
   year: "numeric",
   month: "2-digit",
@@ -33,7 +35,7 @@ export function dateRange(startsAt: string, endsAt: string): string {
   const to = new Date(endsAt);
   const [fromDay, fromMonth] = dayMonth.format(from).split(" ");
   const [toDay, toMonth] = dayMonth.format(to).split(" ");
-  if (dateKey.format(from) === dateKey.format(to)) return `${toDay} ${toMonth}`;
+  if (dayKeyOf(from) === dayKeyOf(to)) return `${toDay} ${toMonth}`;
   return fromMonth === toMonth
     ? `${fromDay} – ${toDay} ${toMonth}`
     : `${fromDay} ${fromMonth} – ${toDay} ${toMonth}`;
@@ -47,8 +49,11 @@ export const dayLabel = (key: string) =>
   weekday.format(new Date(`${key}T12:00:00+04:00`));
 
 /** The Tbilisi calendar date an instant falls on, as YYYY-MM-DD. */
-export const dayKeyOf = (instant: string | number | Date) =>
-  dateKey.format(new Date(instant));
+export function dayKeyOf(instant: string | number | Date): string {
+  const parts = dateParts.formatToParts(new Date(instant));
+  const part = (type: string) => parts.find((p) => p.type === type)?.value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
 
 /** "just now", "12 min ago", "3 h ago", or the date. */
 export function ago(instant: string, now: number = Date.now()): string {

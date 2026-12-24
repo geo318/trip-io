@@ -1,5 +1,5 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 import { client, messageOf, read, statusOf } from "~/api";
 import { dayLabel } from "~/format";
@@ -103,6 +103,15 @@ export default function NewTrip() {
     if (q?.trim()) void send(q, start.data.state);
   }, [start.data]);
 
+  // Each build has its own id, so a second tap before the next screen covers
+  // this one would be a second trip. Coming back here allows another.
+  const leaving = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      leaving.current = false;
+    }, []),
+  );
+
   if (!state || !assessment || !start.data) {
     return (
       <Screen>
@@ -131,11 +140,14 @@ export default function NewTrip() {
   );
   const endpointsSaid = said("places") || said("start") || said("finish");
 
-  const build = () =>
+  const build = () => {
+    if (leaving.current) return;
+    leaving.current = true;
     router.push({
       pathname: "/new/building",
       params: { c: JSON.stringify(c), r: uuid() },
     });
+  };
 
   return (
     <Screen bottomInset>

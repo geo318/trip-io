@@ -1,6 +1,8 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
+import { AppState } from "react-native";
 import { messageOf } from "~/api";
+import { onForeground } from "~/foreground";
 
 export type Loaded<T> = {
   data: T | null;
@@ -16,7 +18,8 @@ export type Loaded<T> = {
 /**
  * One screen's read. It loads when the screen takes focus, so a card answered
  * on another screen, or a setting changed, is what the screen behind it shows
- * when it is back. A failed reload keeps what was on screen and says it failed.
+ * when it is back. The screen in front loads again when the app returns from the
+ * background, for the same reason. A failed reload keeps what was on screen and says it failed.
  */
 export function useLoad<T>(load: () => Promise<T>): Loaded<T> {
   const [data, setData] = useState<T | null>(null);
@@ -50,6 +53,7 @@ export function useLoad<T>(load: () => Promise<T>): Loaded<T> {
   useFocusEffect(
     useCallback(() => {
       void run(false);
+      return onForeground(AppState, () => void run(false));
     }, [run]),
   );
 

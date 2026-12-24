@@ -157,18 +157,18 @@ export default function Checkpoint() {
           ) : (
             <Line
               title={
-                data.screen.watch
+                data.screen.watched
                   ? "Nothing matched on this stop"
                   : "Not watched yet"
               }
               detail={
-                data.screen.watch
+                data.screen.watched
                   ? node.indoor
                     ? "Roads to it, and reports that it is shut"
                     : "Weather over it, the roads to it, and reports that it is shut"
                   : "Watching starts with the watch layer"
               }
-              leading={<Dot tone={data.screen.watch ? "ok" : undefined} />}
+              leading={<Dot tone={data.screen.watched ? "ok" : undefined} />}
             />
           )}
         </Group>

@@ -7,8 +7,10 @@ import { Chevron } from "~/icon";
 import { RouteMap } from "~/map";
 import { StopLine } from "~/stops";
 import {
+  calmFor,
   currentDay,
   daysOf,
+  isOver,
   loadScreen,
   pointsOf,
   type TripScreen,
@@ -93,6 +95,8 @@ export default function TripMap() {
     Date.now() - Date.parse(head.appliedAt) < UNDO_MS
       ? head
       : null;
+  const over = isOver(day, data.doc.trip);
+  const calm = calmFor(day, data.alerts.checks > 0 || data.lastCheck !== null);
   const moved = updated ? movedRows(data) : [];
   const upcoming = day?.stops.filter((s) => s.state !== "done") ?? [];
   const done = (day?.stops.length ?? 0) - upcoming.length;
@@ -135,8 +139,16 @@ export default function TripMap() {
           {day ? <Eyebrow>{day.summary}</Eyebrow> : null}
         </View>
         <Chip
-          dot={paused || !data.watch ? "idle" : "ok"}
-          label={paused ? "Paused" : data.watch ? "Watching" : "Not watched"}
+          dot={paused || over || !data.watched ? "idle" : "ok"}
+          label={
+            paused
+              ? "Paused"
+              : over
+                ? "Finished"
+                : data.watched
+                  ? "Watching"
+                  : "Not watched"
+          }
         />
       </Row>
 
@@ -209,38 +221,37 @@ export default function TripMap() {
             />
           </Row>
         </Card>
-      ) : data.watch ? (
-        <Card tone="ok" style={styles.state}>
+      ) : data.watched || over ? (
+        <Card tone={calm.tone === "ok" ? "ok" : undefined} style={styles.state}>
           <Row>
             <View style={styles.grow}>
-              <Eyebrow>Nothing needs you</Eyebrow>
+              <Eyebrow>{calm.eyebrow}</Eyebrow>
             </View>
-            {data.lastCheck ? (
+            {data.lastCheck && !over ? (
               <Small mini faint>
                 Checked {ago(data.lastCheck)}
               </Small>
             ) : null}
           </Row>
-          <Heading>All clear for the rest of today</Heading>
-          <Body muted>
-            Weather and roads along your route all hold. If that changes, I will
-            tell you — you don’t need to check.
-          </Body>
-          <Row gap={6}>
-            {watchStrip(data).map((cell) => (
-              <View key={cell.name} style={styles.cell}>
-                <Row gap={5}>
-                  <Dot tone={cell.count ? "alert" : "ok"} />
-                  <Small mini bold>
-                    {cell.name}
+          <Heading>{calm.headline}</Heading>
+          <Body muted>{calm.note}</Body>
+          {over ? null : (
+            <Row gap={6}>
+              {watchStrip(data).map((cell) => (
+                <View key={cell.name} style={styles.cell}>
+                  <Row gap={5}>
+                    <Dot tone={cell.count ? "alert" : "ok"} />
+                    <Small mini bold>
+                      {cell.name}
+                    </Small>
+                  </Row>
+                  <Small mini faint>
+                    {cell.count ? `${cell.count} new` : "Clear"}
                   </Small>
-                </Row>
-                <Small mini faint>
-                  {cell.count ? `${cell.count} new` : "Clear"}
-                </Small>
-              </View>
-            ))}
-          </Row>
+                </View>
+              ))}
+            </Row>
+          )}
         </Card>
       ) : (
         <Card style={styles.state}>
@@ -280,7 +291,13 @@ export default function TripMap() {
           </Group>
           <Row>
             <Chip label={`${done} done`} />
-            <Chip label={`${upcoming.length} left today`} />
+            <Chip
+              label={
+                day.state === "today"
+                  ? `${upcoming.length} left today`
+                  : `${upcoming.length} to come`
+              }
+            />
             <View style={styles.grow} />
             <Chip
               label="Expand itinerary"
