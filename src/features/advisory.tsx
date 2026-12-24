@@ -5,6 +5,7 @@ import { Dot } from "@/ui/dot";
 import { Icon } from "@/ui/icon";
 import { Display, Eyebrow, Num, Prose, Title } from "@/ui/text";
 import { KeepPlanAction } from "./trip-actions";
+import { CalmEyebrow, CalmMark } from "./watch-calm";
 
 /**
  * The interrupt card — the one thing on screen asking for a decision.
@@ -117,6 +118,7 @@ export function AllClearCard({
   note = "I have checked everything on your route since 06:00 and found nothing that changes your day. I will interrupt you if that stops being true.",
   nextSweep,
   watchHref,
+  watched = true,
   className,
 }: {
   sources: Array<{ name: string; tone: "ok" | "idle"; status: string }>;
@@ -124,17 +126,17 @@ export function AllClearCard({
   note?: string;
   nextSweep: string;
   watchHref: string;
+  /** False when nothing is checked yet: then this is not an all-clear. */
+  watched?: boolean;
   className?: string;
 }) {
   return (
     <Panel className={`overflow-hidden ${className ?? ""}`}>
       <details className="group">
         <summary className="flex cursor-pointer list-none items-center gap-2.5 px-4 py-3 marker:hidden hover:bg-canvas [&::-webkit-details-marker]:hidden">
-          <span className="flex size-[26px] shrink-0 items-center justify-center rounded-full bg-ok-tint text-ok">
-            <Icon name="check" size={14} strokeWidth={2.2} />
-          </span>
+          <CalmMark watched={watched} />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <Eyebrow tone="ok">Nothing needs your attention</Eyebrow>
+            <CalmEyebrow watched={watched} />
             <Title className="truncate text-[15px]">{headline}</Title>
           </div>
           <Icon

@@ -7,6 +7,7 @@ import { Button, ButtonLink } from "@/ui/button";
 import { Card } from "@/ui/card";
 import { Icon } from "@/ui/icon";
 import { Eyebrow } from "@/ui/text";
+import { attempt, UNREACHED } from "./attempt";
 import { UndoButton } from "./trip-actions";
 
 // Ways to change this stop: another time, another length, another place. The
@@ -96,10 +97,13 @@ export function StopSuggestions({
     setError(null);
     setApplyingId(item.id);
     startApplying(async () => {
-      const res = await apiClient.api.trips[":id"].patches.$post({
-        param: { id: tripId },
-        json: { parentId: head, intent: item.title, ops: item.ops as never },
-      });
+      const res = await attempt(() =>
+        apiClient.api.trips[":id"].patches.$post({
+          param: { id: tripId },
+          json: { parentId: head, intent: item.title, ops: item.ops as never },
+        }),
+      );
+      if (!res) return setError(UNREACHED);
       if (res.ok) {
         setAnswer({ status: "applied", title: item.title });
         router.refresh();

@@ -4,7 +4,6 @@ import { Card, SectionRule } from "@/ui/card";
 import { Chip } from "@/ui/chip";
 import { cx, type Tone } from "@/ui/cx";
 import { Dot } from "@/ui/dot";
-import { Icon } from "@/ui/icon";
 import { Eyebrow, Num, Title } from "@/ui/text";
 
 /**
@@ -77,13 +76,6 @@ function AlertsFrame({
               </Title>
               <Eyebrow>{eyebrow}</Eyebrow>
             </div>
-            <button
-              type="button"
-              aria-label="Filter"
-              className="p-1 text-ink-muted"
-            >
-              <Icon name="filter" size={20} />
-            </button>
           </div>
 
           <div className="flex">

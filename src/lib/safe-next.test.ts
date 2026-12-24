@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { safeNext } from "./safe-next.ts";
+import { safeNext, signInTo } from "./safe-next.ts";
 
 // `?next=` is read from the address bar and handed to the router after
 // sign-in, which makes it the classic open redirect: a link to our own sign-in
@@ -33,4 +33,11 @@ describe("safeNext", () => {
       assert.equal(safeNext(next), "/", JSON.stringify(next));
     }
   });
+});
+
+test("the way to sign in and back keeps the whole path, query included", () => {
+  const path = "/trips/abc/trip?day=3&add=1";
+  const url = new URL(signInTo(path), "http://localhost");
+  assert.equal(url.pathname, "/sign-in");
+  assert.equal(safeNext(url.searchParams.get("next") ?? undefined), path);
 });

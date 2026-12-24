@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { alertsPage } from "@/bll/interventions.ts";
 import { accessTrip } from "@/bll/trip-document.ts";
 import { alertHistory, getTrip, watchLedger } from "@/data/trip";
@@ -9,6 +9,7 @@ import { at } from "@/domain/watch/briefing";
 import type { Outcome } from "@/domain/watch/interrupt";
 import { type AlertRowView, AlertsScreen, alertStats } from "@/features/alerts";
 import { getAuth } from "@/infra/auth.ts";
+import { signInTo } from "@/lib/safe-next";
 import type { Tone } from "@/ui/cx";
 
 export const metadata: Metadata = { title: "Everything I have told you" };
@@ -91,7 +92,7 @@ export default async function AlertsPage({
   }
 
   const session = await getAuth().api.getSession({ headers: await headers() });
-  if (!session) notFound();
+  if (!session) redirect(signInTo(`/trips/${tripId}/alerts`));
   const access = await accessTrip(tripId, session.user.id);
   if (!access.ok) notFound();
 

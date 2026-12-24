@@ -47,7 +47,7 @@ export default async function ReplanPage({
   if (!trip) {
     // A real trip's replan is made where its evidence is: the open alert's
     // before-and-after, or, with nothing proposed, the day editor.
-    const { screen } = await loadTrip(tripId);
+    const { screen } = await loadTrip(tripId, `/trips/${tripId}/replan`);
     const open = screen.alerts.alerts.find((a) => a.outcome === null);
     redirect(open ? `/trips/${tripId}/alerts/${open.id}` : dayHref(tripId));
   }

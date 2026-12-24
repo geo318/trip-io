@@ -141,10 +141,12 @@ function sources(screen: TripScreen, now: Date): Source[] {
           }
         : {
             name,
-            tone: screen.watch ? "ok" : "idle",
-            status: screen.watch
+            tone: screen.watched ? "ok" : "idle",
+            status: screen.watched
               ? `Nothing on your stops${checked || " yet"}`
-              : "Starts when the trip has stops",
+              : screen.watch
+                ? "Not watched yet"
+                : "Starts when the trip has stops",
           };
     }),
     ...PLANNED_DETECTORS.map(
@@ -164,10 +166,12 @@ export function detectorStrip(screen: TripScreen) {
   const weather = count("weather");
   const roads = count("road");
   const open = screen.alerts.alerts.filter((a) => a.outcome === null).length;
+  // A zero is good news only when somebody looked.
+  const clear = screen.watched ? "ok" : "idle";
   return [
-    { name: "Weather", tone: weather ? "alert" : "ok", count: weather },
-    { name: "Roads", tone: roads ? "alert" : "ok", count: roads },
-    { name: "Open", tone: open ? "agent" : "ok", count: open },
+    { name: "Weather", tone: weather ? "alert" : clear, count: weather },
+    { name: "Roads", tone: roads ? "alert" : clear, count: roads },
+    { name: "Open", tone: open ? "agent" : clear, count: open },
   ] as const;
 }
 
@@ -336,7 +340,7 @@ export function tripModel(screen: TripScreen, now: Date = new Date()): Trip {
                 tone: "alert",
                 label: `${conflicted} to check`,
               }
-            : screen.watch
+            : screen.watched
               ? { tone: "ok", label: "Watching" }
               : { tone: "idle", label: "Planned" },
       state,
@@ -356,6 +360,7 @@ export function tripModel(screen: TripScreen, now: Date = new Date()): Trip {
     dayCount: days.length,
     currentDay,
     sourceCount: LIVE_DETECTORS.length,
+    watched: screen.watched,
     lastCheck: ago(screen.lastCheck, now),
     days,
     sources: sources(screen, now),

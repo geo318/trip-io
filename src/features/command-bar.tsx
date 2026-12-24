@@ -43,31 +43,38 @@ export function CommandBar({
   const [exchange, setExchange] = useState<Exchange | null>(null);
   const router = useRouter();
   const root = useRef<HTMLDivElement>(null);
+  /** The latest question: an answer to an earlier one, or a closed one, is dropped. */
+  const asked = useRef(0);
 
   const ask = async (question: string) => {
     const q = question.trim();
     if (!tripId || q.length < 2) return;
+    const mine = ++asked.current;
     setValue("");
     setExchange({ question: q, answer: null, grounded: true });
-    const res = await apiClient.api.trips[":id"].ask.$post({
-      param: { id: tripId },
-      json: { question: q },
-    });
-    if (res.ok) {
-      const body = (await res.json()) as { answer: string; grounded: boolean };
-      setExchange({
-        question: q,
-        answer: body.answer,
-        grounded: body.grounded,
+    let next: Exchange;
+    try {
+      const res = await apiClient.api.trips[":id"].ask.$post({
+        param: { id: tripId },
+        json: { question: q },
       });
-    } else {
-      setExchange({
+      if (!res.ok) throw new Error(String(res.status));
+      const body = (await res.json()) as { answer: string; grounded: boolean };
+      next = { question: q, answer: body.answer, grounded: body.grounded };
+    } catch {
+      next = {
         question: q,
         answer: "I couldn’t answer that just now. Try again in a moment.",
         grounded: false,
         failed: true,
-      });
+      };
     }
+    if (mine === asked.current) setExchange(next);
+  };
+
+  const close = () => {
+    asked.current++;
+    setExchange(null);
   };
 
   // Asked whenever the address brings a question, not only on mount: "Ask
@@ -97,7 +104,7 @@ export function CommandBar({
             <button
               type="button"
               aria-label="Close the answer"
-              onClick={() => setExchange(null)}
+              onClick={close}
               className="text-ink-faint hover:text-ink"
             >
               <Icon name="close" size={14} />

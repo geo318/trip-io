@@ -13,8 +13,10 @@ import { cx } from "@/ui/cx";
 import { TextField } from "@/ui/field";
 import { Icon } from "@/ui/icon";
 import { Eyebrow, Num } from "@/ui/text";
+import { attempt, UNREACHED } from "./attempt";
 import type { Gap, ProblemView } from "./day-timing";
 import { CheckpointRow } from "./itinerary";
+import { instant, validTiming } from "./stop-time";
 import { UndoButton } from "./trip-actions";
 import { duration } from "./trip-model";
 
@@ -48,10 +50,6 @@ type Preview = {
   remaining: { message: string }[];
 };
 
-/** An instant from a Tbilisi date and wall-clock time. */
-const instant = (date: string, hhmm: string) =>
-  new Date(`${date}T${hhmm}:00+04:00`).toISOString();
-
 const clock = (iso: string) =>
   new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Tbilisi",
@@ -79,10 +77,14 @@ function usePatch(tripId: string, head: string | null) {
   const send = (intent: string, ops: PatchOp[], done?: () => void) =>
     start(async () => {
       setError(null);
-      const res = await apiClient.api.trips[":id"].patches.$post({
-        param: { id: tripId },
-        json: { parentId: head, intent, ops: ops as never },
-      });
+      const res = await attempt(() =>
+        apiClient.api.trips[":id"].patches.$post({
+          param: { id: tripId },
+          json: { parentId: head, intent, ops: ops as never },
+        }),
+      );
+      // Not read again either: offline, that would replace the page.
+      if (!res) return setError(UNREACHED);
       if (res.ok) {
         done?.();
       } else {
@@ -133,7 +135,7 @@ function StopEditor({
   const [checking, setChecking] = useState(false);
 
   const length = Number(minutes);
-  const valid = Number.isInteger(length) && length >= 5 && length <= 720;
+  const valid = validTiming(time, length);
   const moved = node ? clock(node.startsAt) !== time : false;
   const resized = node ? node.durationMin !== length : false;
   const changed = moved || resized;
@@ -184,7 +186,8 @@ function StopEditor({
 
   const pushes = preview?.pushed.length ?? 0;
   const baseOps: PatchOp[] = [
-    ...(moved
+    // Built as it renders, so a time that is not one yet must not reach it.
+    ...(moved && valid
       ? [
           {
             op: "replace" as const,
@@ -360,12 +363,15 @@ function AddStop({
   const [q, setQ] = useState(initialQuery);
   const [hits, setHits] = useState<Hit[]>([]);
   const [searching, setSearching] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [picked, setPicked] = useState<Hit | null>(null);
   const [time, setTime] = useState("12:00");
   const [minutes, setMinutes] = useState("60");
   // A drive to add with the stop, when it is too far from the last to walk to.
   const [drive, setDrive] = useState<Drive | null>(null);
   const last = lastOf(stops);
+  /** As text, so reading the page again does not ask the same search again. */
+  const from = near ? `${near[0]},${near[1]}` : undefined;
 
   // Where the stop goes and for how long, as a first guess for the traveller to
   // change: after the last stop with the way there allowed for, for as long as
@@ -386,24 +392,37 @@ function AddStop({
   };
 
   useEffect(() => {
+    setFailed(false);
     if (q.trim().length < 2) {
       setHits([]);
+      setSearching(false);
       return;
     }
+    // One search at a time: a new letter drops the answer to the last.
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setSearching(true);
-      const res = await apiClient.api.places.$get({
-        query: {
-          q,
-          near: near ? `${near[0]},${near[1]}` : undefined,
-          limit: "8",
-        },
-      });
-      setSearching(false);
-      if (res.ok) setHits((await res.json()).places as Hit[]);
+      try {
+        const res = await apiClient.api.places.$get(
+          { query: { q, near: from, limit: "8" } },
+          { init: { signal: controller.signal } },
+        );
+        if (!res.ok) throw new Error(String(res.status));
+        const body = await res.json();
+        if (!controller.signal.aborted) setHits(body.places as Hit[]);
+      } catch {
+        if (controller.signal.aborted) return;
+        setHits([]);
+        setFailed(true);
+      } finally {
+        if (!controller.signal.aborted) setSearching(false);
+      }
     }, 250);
-    return () => clearTimeout(timer);
-  }, [q, near]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [q, from]);
 
   const kind = picked?.group === "food" ? "meal" : "visit";
 
@@ -515,6 +534,10 @@ function AddStop({
                 </div>
               ))}
             </div>
+          ) : failed ? (
+            <p className="text-small text-alert">
+              I couldn’t search just now. Try that again in a moment.
+            </p>
           ) : q.trim().length >= 2 && !searching ? (
             <p className="text-small text-ink-faint">Nothing by that name.</p>
           ) : null}
@@ -551,6 +574,17 @@ export function DayEditor({
   const { send, pending, error } = usePatch(tripId, head);
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(openAdd);
+  const [lookFor, setLookFor] = useState(initialQuery);
+
+  // "Add to trip" may land on a tab that is already mounted from an earlier
+  // visit, so the address is read each time it changes or the tab is shown
+  // again, not only as the editor is first made. It only ever opens the panel:
+  // a plain visit leaves one that is open, and what is typed in it, alone.
+  useEffect(() => {
+    if (!openAdd) return;
+    setAdding(true);
+    setLookFor(initialQuery);
+  }, [openAdd, initialQuery]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -665,10 +699,12 @@ export function DayEditor({
 
       {adding ? (
         <AddStop
+          // Another place to look for is another search, not an edit of this one.
+          key={lookFor ?? ""}
           date={date}
           near={near}
           stops={stops}
-          initialQuery={initialQuery}
+          initialQuery={lookFor}
           pending={pending}
           onClose={() => setAdding(false)}
           onAdd={(hit, kind, time, minutes, drive) => {

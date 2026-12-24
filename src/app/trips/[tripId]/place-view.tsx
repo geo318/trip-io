@@ -93,7 +93,10 @@ export async function loadPlaceView(
     return { kind: "fixture", trip: fixture, day, checkpoint };
   }
 
-  const { screen, trip, userId } = await loadTrip(tripId);
+  const { screen, trip, userId } = await loadTrip(
+    tripId,
+    `/trips/${tripId}/place/${placeId}`,
+  );
   const day = trip.days.find((d) =>
     d.checkpoints.some((c) => c.id === placeId),
   );
@@ -110,13 +113,14 @@ export async function loadPlaceView(
   const matched = (prefix: string) =>
     matches.some((m) => m.kind.startsWith(prefix));
 
+  const clear: Tone = screen.watched ? "ok" : "idle";
   const watched: WatchRow[] = [
     {
       name: "Weather here",
-      tone: matched("weather") ? "alert" : screen.watch ? "ok" : "idle",
+      tone: matched("weather") ? "alert" : clear,
       status: matched("weather")
         ? "Changes your plan"
-        : screen.watch
+        : screen.watched
           ? "Nothing forecast"
           : "Not watched",
     },
@@ -124,8 +128,12 @@ export async function loadPlaceView(
       ? [
           {
             name: "The road",
-            tone: matched("road") ? ("alert" as const) : ("ok" as const),
-            status: matched("road") ? "Reported" : "No reports",
+            tone: matched("road") ? ("alert" as const) : clear,
+            status: matched("road")
+              ? "Reported"
+              : screen.watched
+                ? "No reports"
+                : "Not watched",
           },
         ]
       : []),
