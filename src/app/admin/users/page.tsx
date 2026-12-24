@@ -9,11 +9,15 @@ export default async function Page() {
   const table = await userTable();
   return (
     <>
-      <PageHead title="Users">Everyone who has opened the product</PageHead>
+      <PageHead title="Users">
+        Everyone who has opened the product: accounts and the guests who planned
+        a trip before signing up. Open a name for their sessions, devices and
+        trips.
+      </PageHead>
       <DataTable
         table={table}
         initialSort={{ key: "joined", dir: "desc" }}
-        empty=" accounts and the guests who planned a trip before signing up. Open a name for their sessions, devices and trips.:There is nobody yet."
+        empty="There is nobody yet."
       />
     </>
   );
