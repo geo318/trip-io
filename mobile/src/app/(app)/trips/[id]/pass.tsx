@@ -20,9 +20,10 @@ import {
 } from "~/ui";
 import { useLoad } from "~/use-load";
 
-// The business model, stated plainly: planning is free, watching is bought one
-// trip at a time, and a traveller's first watched trip is free. The same offer
-// and the same routes as the web app's paywall.
+// What watching a trip is, and the one way to turn it on here: a traveller's
+// first watched trip is free. This app does not sell more of them, and names no
+// price and no place to pay: the stores allow a digital purchase only through
+// their own billing, which the app does not have.
 
 async function loadOffer(id: string) {
   const [{ offer }, screen] = await Promise.all([
@@ -31,13 +32,6 @@ async function loadOffer(id: string) {
   ]);
   return { offer, screen };
 }
-
-const money = (cents: number, currency: string) =>
-  new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-    minimumFractionDigits: cents % 100 ? 2 : 0,
-  }).format(cents / 100);
 
 const INCLUDED = [
   ["Continuous monitoring", "of weather and roads on your route"],
@@ -54,16 +48,11 @@ export default function WatchLayer() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
-  const start = async (paid: boolean) => {
+  const start = async () => {
     setBusy(true);
     setFailure(null);
     try {
-      const pass = client().trips[":id"].pass;
-      await read(
-        paid
-          ? pass.checkout.$post({ param: { id } })
-          : pass.$post({ param: { id } }),
-      );
+      await read(client().trips[":id"].pass.$post({ param: { id } }));
     } catch (e) {
       setFailure(messageOf(e));
     } finally {
@@ -77,10 +66,10 @@ export default function WatchLayer() {
   return (
     <Screen refreshing={refreshing} onRefresh={refresh} bottomInset>
       <View style={styles.head}>
-        <Title>Planning is free. Watching is what you pay for.</Title>
+        <Title>Planning is free. So is watching your first trip.</Title>
         <Body muted>
-          Build as many trips as you like. When one becomes real, turn on the
-          watch layer and I follow it until you are home.
+          Build as many trips as you like. When one becomes real, the watch
+          layer is how I follow it until you are home.
         </Body>
       </View>
       {error ? <Notice tone="alert">{error}</Notice> : null}
@@ -90,13 +79,13 @@ export default function WatchLayer() {
         <Card tone="agent" style={styles.offer}>
           <Eyebrow>The watch layer · this trip</Eyebrow>
           {offer.kind === "paid" ? (
-            <Row gap={8}>
-              <Title>{money(offer.cents, offer.currency)}</Title>
-              <Small faint strike>
-                {money(offer.listCents, offer.currency)}
+            <>
+              <Title>Not available in the app yet</Title>
+              <Small muted>
+                You have used your free watch. Watching more trips is not
+                available in the app yet, so this one stays a plan.
               </Small>
-              <Small muted>for this trip</Small>
-            </Row>
+            </>
           ) : offer.kind === "free" ? (
             <Title>Free for your first trip</Title>
           ) : (
@@ -105,7 +94,7 @@ export default function WatchLayer() {
               <Chip
                 tone="ok"
                 dot="ok"
-                label={offer.pass === "free" ? "Your free watch" : "Paid"}
+                label={offer.pass === "free" ? "Your free watch" : "Watching"}
               />
             </Row>
           )}
@@ -116,21 +105,12 @@ export default function WatchLayer() {
               </Small>
             ))}
           </View>
-          {offer.kind === "watched" ? null : (
+          {offer.kind === "free" ? (
             <Button
-              label={
-                offer.kind === "free"
-                  ? "Turn on the watch layer"
-                  : `Watch this trip · ${money(offer.cents, offer.currency)}`
-              }
+              label="Turn on the watch layer"
               busy={busy}
-              onPress={() => start(offer.kind === "paid")}
+              onPress={start}
             />
-          )}
-          {offer.kind === "paid" ? (
-            <Small mini faint>
-              Demo checkout: payments aren’t live yet, so nothing is charged.
-            </Small>
           ) : null}
         </Card>
       ) : null}
@@ -139,13 +119,13 @@ export default function WatchLayer() {
       <Card>
         <Row>
           <View style={styles.grow}>
-            <Small bold>Free · €0 forever</Small>
+            <Small bold>Planning · free for every trip</Small>
             <Small mini faint>
               Unlimited trips, itinerary, versions. No monitoring.
             </Small>
           </View>
           {offer && offer.kind !== "watched" ? (
-            <Chip label="Current plan" />
+            <Chip label="This trip now" />
           ) : null}
         </Row>
       </Card>
