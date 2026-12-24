@@ -295,12 +295,14 @@ class Refused extends Error {
 
 /**
  * A trip and its first patch, together or not at all: a plan the store refuses
- * must not leave an empty trip in the traveller's list.
+ * must not leave an empty trip in the traveller's list. `also` runs in the same
+ * transaction once the plan is written; if it throws, there is no trip.
  */
 export async function createTripWith(
   header: TripDoc["trip"],
   userId: string | null,
   patch: Omit<AppendInput, "tripId" | "parentId">,
+  also?: (tripId: string, tx: Tx) => Promise<void>,
 ): Promise<(AppendSuccess & { tripId: string }) | AppendFailure> {
   try {
     return await withTransaction(async (tx) => {
@@ -311,6 +313,7 @@ export async function createTripWith(
         parentId: null,
       });
       if (!written.ok) throw new Refused(written);
+      await also?.(tripId, tx);
       return { ...written, tripId };
     });
   } catch (error) {

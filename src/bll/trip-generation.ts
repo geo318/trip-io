@@ -16,6 +16,7 @@ import {
   requestState,
 } from "../dal/plans.ts";
 import { visitedPlaces } from "../dal/trips.ts";
+import type { Tx } from "../dal/tx.ts";
 import {
   type Destination,
   destination,
@@ -356,6 +357,9 @@ export async function planTrip(
   return { possible: true, candidates, stations, result };
 }
 
+/** The request was called off, or built by another call, as the trip was written. */
+class Unwanted extends Error {}
+
 /**
  * Constraints in, a saved trip out: retrieve candidates, run the pipeline, mint
  * the trip and write the plan as its first patch. Every outcome, success or
@@ -369,10 +373,16 @@ export async function generateTrip(
   userId: string | null,
   {
     stillWanted = async () => true,
+    finish,
     ...options
   }: Omit<PlanOptions, "cache"> & {
     /** Asked once the plan is ready and before anything is written. */
     stillWanted?: () => Promise<boolean>;
+    /**
+     * Marks the build request done, in the transaction that writes the trip.
+     * False, when it is no longer wanted, and no trip is written.
+     */
+    finish?: (tripId: string, tx: Tx) => Promise<boolean>;
   } = {},
 ): Promise<GeneratedTrip | GenerationFailure> {
   const key = cacheKey(wanted);
@@ -410,17 +420,37 @@ export async function generateTrip(
 
   // The generated plan enters the log as its own patch, and is validated once
   // more on the way in — the store trusts nothing it didn't check itself.
-  const written = await createTripWith(tripHeaderFor(wanted), userId, {
-    intent: "Generated plan",
-    ops: addAllOps(result.doc),
-    author: "system",
-    meta: { source: result.source },
+  const written = await createTripWith(
+    tripHeaderFor(wanted),
+    userId,
+    {
+      intent: "Generated plan",
+      ops: addAllOps(result.doc),
+      author: "system",
+      meta: { source: result.source },
+    },
+    async (tripId, tx) => {
+      if (finish && !(await finish(tripId, tx))) throw new Unwanted();
+    },
+  ).catch((error: unknown) => {
+    if (error instanceof Unwanted) return null;
+    throw error;
   });
+  if (!written) {
+    await recordGeneration(null, key, "cancelled", result.attempts);
+    return { ok: false, reason: "cancelled" };
+  }
   if (!written.ok) {
     await recordGeneration(null, key, "failed", result.attempts);
     return { ok: false, reason: "rejected", failure: written };
   }
-  await recordGeneration(written.tripId, key, result.source, result.attempts);
+  // The trip exists by now: a log line that cannot be written is not a failure.
+  await recordGeneration(
+    written.tripId,
+    key,
+    result.source,
+    result.attempts,
+  ).catch((error) => console.error("generation log", error));
 
   return {
     ok: true,
@@ -484,17 +514,21 @@ export async function buildTripOnce(
     result = await deps.generate(wanted, userId, {
       stillWanted: async () =>
         (await deps.state(requestId, userId))?.status === "pending",
+      finish: (tripId, tx) => deps.finish(requestId, tripId, tx),
     });
   } catch (error) {
     await deps.release(requestId);
     throw error;
   }
 
-  if (result.ok) {
-    await deps.finish(requestId, result.tripId);
-    return { kind: "built", trip: result };
+  if (result.ok) return { kind: "built", trip: result };
+  if (result.reason === "cancelled") {
+    // Not wanted any more, or a second call for it got there first.
+    const now = await deps.state(requestId, userId);
+    return now?.status === "done"
+      ? { kind: "existing", tripId: now.tripId }
+      : { kind: "cancelled" };
   }
-  if (result.reason === "cancelled") return { kind: "cancelled" };
   await deps.release(requestId);
   return { kind: "failed", failure: result };
 }
