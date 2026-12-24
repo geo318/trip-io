@@ -61,6 +61,7 @@ describe("subjectFor", () => {
       tripId: "t1",
       day: briefing().day,
       now: new Date("2026-10-04T03:30:00Z"),
+      checked: true,
     });
     assert.equal(subjectFor(quiet), "Day 3 · all clear");
   });
@@ -70,6 +71,7 @@ describe("subjectFor", () => {
       tripId: "t1",
       day: briefing().day,
       now: new Date("2026-10-04T03:30:00Z"),
+      checked: true,
       unresolved: 1,
     });
     assert.doesNotMatch(subjectFor(unchecked), /all clear/);

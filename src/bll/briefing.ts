@@ -12,6 +12,7 @@ import {
   stopsOn,
   unresolvedStops,
 } from "../dal/briefings.ts";
+import { lastChecksFor } from "../dal/checks.ts";
 import { briefingOfferFor } from "../dal/interventions.ts";
 import { enqueue } from "../dal/jobs.ts";
 import { placeNames } from "../dal/places.ts";
@@ -26,6 +27,7 @@ import {
   bundle,
   type ChangeRow,
   type ComposeInput,
+  type Coverage,
   changePlaceIds,
   changePreview,
   dayIndexOf,
@@ -33,8 +35,11 @@ import {
   type Mailer,
   quietBriefing,
   readDraft,
+  withCoverage,
 } from "../domain/watch/briefing.ts";
+import { recentlyChecked } from "../domain/watch/checks.ts";
 import { briefingOffers } from "../domain/watch/interrupt.ts";
+import { SOURCE as WEATHER_SOURCE } from "../domain/watch/weather.ts";
 import { renderBriefingEmail } from "../infra/briefing-email.ts";
 import { withModelRefs } from "../infra/model-refs.ts";
 import { briefWithOpenAI } from "../infra/openai-briefing.ts";
@@ -169,17 +174,25 @@ export async function writeBriefing(
     now,
   };
 
+  // What has not been looked at: matches the judge owes an answer on, and
+  // weather that could not be had or was never matched. Every briefing says so,
+  // and only a quiet one with neither may say "all clear".
+  const [unresolved, checks] = await Promise.all([
+    unresolvedStops(tripId, now),
+    lastChecksFor(tripId, WEATHER_SOURCE, now),
+  ]);
+  const coverage: Coverage = {
+    unresolved,
+    checked: recentlyChecked(checks, now),
+  };
+
   let briefing: Briefing;
   let rejections: BriefingRejection[] = [];
 
   if (taken.length === 0) {
     // No model call on a quiet day — see src/domain/watch/briefing.ts for why
-    // that is a correctness decision and not only a cost one. Whether it may
-    // say "all clear" depends on what the judge has not ruled on yet.
-    briefing = quietBriefing({
-      ...input,
-      unresolved: await unresolvedStops(tripId, now),
-    });
+    // that is a correctness decision and not only a cost one.
+    briefing = quietBriefing({ ...input, ...coverage });
   } else {
     const ask = brieferInput(input, {
       title: trip.title,
@@ -198,7 +211,7 @@ export async function writeBriefing(
       // nothing left to try, in which case the morning gets the plain briefing
       // rather than silence.
       if (!deps.lastChance) throw error;
-      briefing = fallbackBriefing(input);
+      briefing = withCoverage(fallbackBriefing(input), coverage);
       rejections = [
         {
           reason: "composer-unreachable",
@@ -209,7 +222,7 @@ export async function writeBriefing(
     }
 
     const read = readDraft(raw, input);
-    briefing = read.briefing;
+    briefing = withCoverage(read.briefing, coverage);
     if (!read.ok) rejections = read.rejections;
   }
 
