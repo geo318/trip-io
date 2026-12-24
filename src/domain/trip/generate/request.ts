@@ -5,6 +5,8 @@ import {
 } from "../../catalogue/destinations.ts";
 import type { Pace } from "../document.ts";
 import {
+  type BudgetRate,
+  budgetOf,
   type Constraints,
   DEFAULT_DAY_ENDS,
   DEFAULT_ENDPOINT,
@@ -271,21 +273,51 @@ function readStart(text: string, today: string): string | null {
   return null;
 }
 
-/** Budget in euros. Dollars are close enough to say; lari are converted. */
-function readBudget(text: string): number | null {
-  const symbol = text.match(/([€$£])\s?(\d[\d,.]*)\s*(k)?\b/i);
-  const word = text.match(
-    /\b(\d[\d,.]*)\s*(k)?\s*(eur|euros?|usd|dollars?|gel|lari)\b/i,
+/** Euros for one of each, near enough to plan by (December 2026). */
+const TO_EUR: [RegExp, number][] = [
+  [/gel|lari|₾/i, 0.34],
+  [/usd|dollars?|\$/i, 0.88],
+  [/gbp|pounds?|£/i, 1.18],
+];
+
+/** "1,500" and "1.500" are fifteen hundred; "49.50" is not. */
+const readAmount = (raw: string) =>
+  Number(
+    /^\d{1,3}([.,]\d{3})+$/.test(raw)
+      ? raw.replace(/[.,]/g, "")
+      : raw.replace(/,/g, "").replace(/\.$/, ""),
   );
-  const raw = symbol
-    ? { n: symbol[2], k: symbol[3], unit: symbol[1] }
-    : word
-      ? { n: word[1], k: word[2], unit: word[3] }
-      : null;
-  if (!raw) return null;
-  let amount = Number(raw.n.replace(/,/g, "")) * (raw.k ? 1000 : 1);
-  if (/gel|lari/i.test(raw.unit)) amount = Math.round(amount * 0.34);
-  return Number.isFinite(amount) ? Math.round(amount) : null;
+
+const A_DAY = String.raw`(?:(?:a|per|\/)\s*(?:day|night)\b(?!\s*trip)|daily\b)`;
+const A_HEAD = String.raw`(?:each\b|pp\b|(?:a|per|\/)\s*(?:person|head|adult|traveller)\b)`;
+/** What follows the figure: "a day each", "per person", "/person/day". */
+const PER = new RegExp(
+  String.raw`^\s*(?:budget\s+)?(?:(${A_DAY})\s*,?\s*(${A_HEAD})?|(${A_HEAD})\s*,?\s*(${A_DAY})?)`,
+  "i",
+);
+
+/** A budget in euros, and what it is for when that is not the whole trip. */
+function readBudget(
+  text: string,
+): { eur: number; per: BudgetRate["per"] | null } | null {
+  const before = text.match(/([€$£₾])\s?(\d[\d,.]*)\s*(k\b)?/i);
+  const after = text.match(
+    /\b(\d[\d,.]*)\s*(k)?\s*(€|£|\$|₾|(?:eur|euros?|usd|dollars?|gbp|pounds?|gel|lari)\b)/i,
+  );
+  const m = before ?? after;
+  if (!m) return null;
+  const [n, k, unit] = before ? [m[2], m[3], m[1]] : [m[1], m[2], m[3]];
+  const rate = TO_EUR.find(([re]) => re.test(unit))?.[1] ?? 1;
+  const eur = Math.round(readAmount(n) * (k ? 1000 : 1) * rate);
+  if (!Number.isFinite(eur)) return null;
+
+  const said = text.slice((m.index ?? 0) + m[0].length).match(PER);
+  const day = said?.[1] ?? said?.[4];
+  const head = said?.[2] ?? said?.[3];
+  return {
+    eur,
+    per: day && head ? "person-day" : day ? "day" : head ? "person" : null,
+  };
 }
 
 function readParty(text: string): Constraints["party"] | null {
@@ -410,6 +442,10 @@ export function understand(text: string, today: string): Understood {
     mobility === "low" ? "relaxed" : "moderate",
   );
   const people = party.adults + party.children;
+  const money = readBudget(text);
+  const rate = money?.per
+    ? { eur: Math.min(100_000, money.eur), per: money.per }
+    : null;
 
   const constraints: Constraints = {
     startDate: pick(
@@ -432,8 +468,13 @@ export function understand(text: string, today: string): Understood {
     mobility,
     budgetEur: Math.min(
       100_000,
-      pick("budgetEur", readBudget(text), 90 * clampedDays * people),
+      pick(
+        "budgetEur",
+        rate ? budgetOf(rate, clampedDays, people) : (money?.eur ?? null),
+        90 * clampedDays * people,
+      ),
     ),
+    ...(rate ? { budgetRate: rate } : {}),
     ownCar: false,
     freeNights: 0,
     home: null,

@@ -60,7 +60,12 @@ Fields:
 - days counts calendar days, the first and the last both included, not nights: "Friday to
   Monday" is 4 days, and "leave Friday morning, back Monday morning" is 4 days whose last is
   the drive home. Note when they leave on the last day ("back Monday morning") in notes.
-- budgetEur is for the whole party and the whole trip, excluding flights, in euros.
+- budgetEur is the figure the traveller gave, in euros, excluding flights, exactly as they said it:
+  never multiply or divide it. budgetPer is what they said it is for: "trip" for everyone and the
+  whole trip ("€700", "€700 in all"), "day" for everyone for a day ("€100 a day"), "person" for
+  one person for the whole trip ("€400 each"), "person-day" for one person for a day ("€50 a
+  day each"). Return both together, or null for both. In "request", "budgetEur" is always the
+  whole trip for everyone, already worked out.
 - ownCar is true when the party drives its own car (not a hire car they still have to pay for).
   freeNights is how many nights they sleep for free, with family or friends, or at a home of
   their own. A traveller with a home, a family house or a dacha where the trip goes sleeps there

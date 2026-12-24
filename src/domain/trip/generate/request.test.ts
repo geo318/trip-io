@@ -244,3 +244,28 @@ describe("readWeekdaySpan", () => {
     assert.equal(readWeekdaySpan("a weekend in Batumi", TODAY), null);
   });
 });
+
+describe("a budget said by the day or by the head", () => {
+  const budget = (text: string) =>
+    understand(`4 days in Tbilisi, couple, ${text}`, "2026-10-01").constraints
+      .budgetEur;
+
+  test("is for the whole trip and everyone on it", () => {
+    assert.equal(budget("€50 a day each"), 50 * 4 * 2);
+    assert.equal(budget("€50 per person per day"), 50 * 4 * 2);
+    assert.equal(budget("50 euros/day"), 50 * 4);
+    assert.equal(budget("€400 each"), 800);
+    assert.equal(budget("€400 pp"), 800);
+    assert.equal(budget("€700"), 700);
+    assert.equal(budget("€700 for a day trip"), 700);
+  });
+
+  test("the figure is read however it is written", () => {
+    assert.equal(budget("€1.500"), 1500);
+    assert.equal(budget("€1,500"), 1500);
+    assert.equal(budget("700€"), 700);
+    assert.equal(budget("$1000"), 880);
+    assert.equal(budget("£1000"), 1180);
+    assert.equal(budget("1.5k eur"), 1500);
+  });
+});

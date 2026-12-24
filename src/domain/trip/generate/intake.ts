@@ -8,6 +8,8 @@ import {
 } from "../../catalogue/destinations.ts";
 import { paces } from "../document.ts";
 import {
+  budgetOf,
+  budgetPers,
   type Constraints,
   constraints,
   DEFAULT_ENDPOINT,
@@ -139,6 +141,8 @@ export const intakeReply = z.object({
   children: z.number().nullable(),
   mobility: z.enum(["low", "moderate", "high"]).nullable(),
   budgetEur: z.number().nullable(),
+  /** What the traveller said that figure is for. */
+  budgetPer: z.enum(["trip", ...budgetPers]).nullable(),
   /** The party drives its own car. */
   ownCar: z.boolean().nullable(),
   /** Nights the party sleeps for free, with family or friends. */
@@ -254,7 +258,9 @@ function withDefaults(c: Constraints, said: readonly Stated[]): Constraints {
         : DEFAULT_ENDPOINT,
     pace: has("pace") ? c.pace : c.mobility === "low" ? "relaxed" : "moderate",
     budgetEur: has("budgetEur")
-      ? c.budgetEur
+      ? c.budgetRate
+        ? budgetOf(c.budgetRate, c.days, people)
+        : c.budgetEur
       : Math.min(100_000, 90 * c.days * people),
   };
 }
@@ -267,8 +273,17 @@ export function applyEdit(
   const said = [
     ...new Set([...state.said, ...stated.filter((k) => k in patch)]),
   ];
+  const { budgetRate: rate, ...held } = state.constraints;
   return {
-    constraints: withDefaults({ ...state.constraints, ...patch }, said),
+    constraints: withDefaults(
+      {
+        ...held,
+        // A new figure for the whole trip is no longer so much a day.
+        ...(rate && !("budgetEur" in patch) ? { budgetRate: rate } : {}),
+        ...patch,
+      },
+      said,
+    ),
     said,
   };
 }
@@ -306,7 +321,13 @@ export function readIntake(
     };
   }
   if (r.mobility !== null) patch.mobility = r.mobility;
-  if (r.budgetEur !== null) patch.budgetEur = clamp(r.budgetEur, 0, 100_000);
+  if (r.budgetEur !== null) {
+    patch.budgetEur = clamp(r.budgetEur, 0, 100_000);
+    // Multiplied out here (withDefaults), not by the model.
+    if (r.budgetPer !== null && r.budgetPer !== "trip") {
+      patch.budgetRate = { eur: patch.budgetEur, per: r.budgetPer };
+    }
+  }
   if (r.ownCar !== null) patch.ownCar = r.ownCar;
   if (r.freeNights !== null) patch.freeNights = clamp(r.freeNights, 0, 21);
 
@@ -542,6 +563,9 @@ export function fallbackTurn(
   for (const key of stated) {
     if (read.said.includes(key))
       Object.assign(patch, { [key]: read.constraints[key] });
+  }
+  if (read.constraints.budgetRate) {
+    patch.budgetRate = read.constraints.budgetRate;
   }
   const next = applyEdit(state, patch);
   next.constraints.notes = [state.constraints.notes, latest]
