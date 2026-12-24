@@ -55,7 +55,7 @@ import { emailConfigured, sendWithResend } from "../infra/resend.ts";
 // from docs/implementation-plan.md §5, not a style choice. The 03:30 handler
 // touches no model: it finds the trips and posts one job each, so its runtime
 // is a query however many travellers exist. The model call happens in the
-// drain, where the 240s budget, the backoff and the give-up-at-five already
+// drain, where the 200s budget, the backoff and the give-up-at-five already
 // live — and where a model outage at 03:30 costs the prose rather than a day.
 
 export const BRIEFING_JOB = "briefing";

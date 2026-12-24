@@ -349,7 +349,7 @@ export type PairContext = {
 /**
  * Everything one judge call needs, in one read. The judge is the expensive
  * stage; making it wait on four round trips to Postgres would add latency to
- * the one place a drain's 240s budget is actually spent.
+ * the one place a drain's 200s budget is actually spent.
  */
 export async function loadPair(matchId: string): Promise<PairContext | null> {
   const rows = await db.execute(sql`

@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { claim, complete, fail, type Job, MAX_ATTEMPTS } from "../dal/jobs.ts";
+import {
+  buryAbandoned,
+  claim,
+  complete,
+  fail,
+  type Job,
+  MAX_ATTEMPTS,
+  release,
+} from "../dal/jobs.ts";
 import {
   BRIEFING_EMAIL_JOB,
   BRIEFING_JOB,
@@ -15,7 +23,7 @@ import { LISTING_JOB, listingStep } from "./tripadvisor-listings.ts";
 
 // The twenty lines that make the system survive a spike.
 //
-// Vercel kills a function at 800s. Judging is N model calls against a backlog
+// Vercel kills a function at 300s. Judging is N model calls against a backlog
 // whose size we do not control, and a run that dies at the ceiling saves no
 // partial progress. So this claims a few jobs at a time, watches the clock, and
 // stops cleanly with everything it finished already committed. The next
@@ -23,13 +31,27 @@ import { LISTING_JOB, listingStep } from "./tripadvisor-listings.ts";
 // invocations are safe because `SKIP LOCKED` makes them so.
 
 /**
- * Well inside Vercel's ceiling. The budget is checked between jobs, not during
- * one, so it has to leave room for the longest single job — a model call.
+ * The budget is checked between jobs, not during one, so what is left of the
+ * function's 300s has to hold the longest single job: a model call at its
+ * limits is a little over ninety seconds (`QUEUED_CALL`, src/infra/openai.ts).
+ * Reading an article can take three in a row, which fits unless every one of
+ * them runs to its limit; then the function is killed and the lock's timeout is
+ * what hands the job back.
  */
-export const DRAIN_BUDGET_MS = 240_000;
+export const DRAIN_BUDGET_MS = 200_000;
 
 /** Claimed at a time. Small, so a drain that is about to stop wastes little. */
 export const DRAIN_BATCH = 5;
+
+/**
+ * Kinds whose last attempt does something plainer instead of failing: a
+ * briefing written without the model, an interrupt handed to the morning. If
+ * the worker dies during that attempt they are started once more to do it.
+ */
+export const LAST_CHANCE_KINDS: readonly string[] = [
+  BRIEFING_JOB,
+  INTERRUPT_JOB,
+];
 
 /**
  * The job is passed alongside its payload because a handler sometimes needs to
@@ -70,8 +92,8 @@ export const handlers: Record<string, Handler> = {
       throw new Error("briefing job needs a tripId and a date");
     }
     // `claim` returns the post-increment count, so this is the run after which
-    // `fail` would mark the job given up. Past here there is no sixth attempt
-    // to be optimistic on behalf of.
+    // `fail` would mark the job given up. There is a sixth only when the worker
+    // died during this one, and it is the last chance too.
     return writeBriefing(tripId, date, {
       lastChance: job.attempts >= MAX_ATTEMPTS,
     });
@@ -123,6 +145,8 @@ export type DrainReport = {
   claimed: number;
   completed: number;
   failed: number;
+  /** Jobs given up on because every worker that started them died. */
+  abandoned: number;
   /** True when the clock, not an empty queue, is why this stopped. */
   outOfTime: boolean;
   ms: number;
@@ -139,7 +163,19 @@ export type DrainOptions = {
    * and `npm run smoke:watch` does exactly that.
    */
   handlers?: Record<string, Handler>;
+  /** The queue itself. Replaced only by tests. */
+  queue?: Queue;
 };
+
+export type Queue = {
+  claim: typeof claim;
+  complete: typeof complete;
+  fail: typeof fail;
+  release: typeof release;
+  buryAbandoned: typeof buryAbandoned;
+};
+
+const postgresQueue: Queue = { claim, complete, fail, release, buryAbandoned };
 
 export async function drain(options: DrainOptions = {}): Promise<DrainReport> {
   const budgetMs = options.budgetMs ?? DRAIN_BUDGET_MS;
@@ -147,6 +183,7 @@ export async function drain(options: DrainOptions = {}): Promise<DrainReport> {
   const worker = options.worker ?? randomUUID();
   const now = options.now ?? Date.now;
   const registry = options.handlers ?? handlers;
+  const queue = options.queue ?? postgresQueue;
 
   const started = now();
   const elapsed = () => now() - started;
@@ -156,45 +193,59 @@ export async function drain(options: DrainOptions = {}): Promise<DrainReport> {
   let failed = 0;
   let outOfTime = false;
 
+  const abandoned = await queue.buryAbandoned(LAST_CHANCE_KINDS);
+
   while (elapsed() < budgetMs) {
-    const jobs = await claim(batch, worker);
+    const jobs = await queue.claim(batch, worker, LAST_CHANCE_KINDS);
     if (jobs.length === 0) break;
     claimed += jobs.length;
 
-    for (const job of jobs) {
-      const ok = await run(job, registry);
+    for (const [i, job] of jobs.entries()) {
+      const ok = await run(job, registry, queue);
       if (ok) completed++;
       else failed++;
 
       if (elapsed() >= budgetMs) {
-        // Anything still unclaimed simply stays in the queue; anything this
-        // batch claimed but did not reach keeps its lock until it times out,
-        // which is what LOCK_TIMEOUT is for.
+        // Anything still unclaimed simply stays in the queue, and what this
+        // batch claimed but did not reach goes back to it, so the next drain
+        // does not have to wait for the locks to expire.
         outOfTime = true;
+        await queue.release(
+          jobs.slice(i + 1).map((j) => j.id),
+          worker,
+        );
         break;
       }
     }
     if (outOfTime) break;
   }
 
-  return { claimed, completed, failed, outOfTime, ms: elapsed() };
+  return {
+    claimed,
+    completed,
+    failed,
+    abandoned,
+    outOfTime,
+    ms: elapsed(),
+  };
 }
 
 async function run(
   job: Job,
   registry: Record<string, Handler>,
+  queue: Queue,
 ): Promise<boolean> {
   const handler = registry[job.kind];
   if (!handler) {
-    await fail(job.id, `no handler for job kind "${job.kind}"`);
+    await queue.fail(job.id, `no handler for job kind "${job.kind}"`);
     return false;
   }
   try {
     await handler(job.payload, job);
-    await complete(job.id);
+    await queue.complete(job.id);
     return true;
   } catch (error) {
-    await fail(job.id, (error as Error).stack ?? String(error));
+    await queue.fail(job.id, (error as Error).stack ?? String(error));
     return false;
   }
 }

@@ -41,7 +41,7 @@ export const cron = new Hono()
   // */5 * * * * — the spatiotemporal join, then the judge queue.
   .get("/match", async (c) => c.json(await runMatch()))
 
-  // * * * * * — claim, judge, stop at 240s, let the next minute continue.
+  // * * * * * — claim, judge, stop at 200s, let the next minute continue.
   .get("/drain", async (c) => c.json(await drain()))
 
   // 0 * * * * — silence past expiry becomes `ignored`. Written by the clock,

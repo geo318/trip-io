@@ -20,13 +20,30 @@ export type Job = {
 
 /**
  * A worker that dies mid-job leaves its lock behind. Anything held longer than
- * this is assumed dead and reclaimable: comfortably past the 240s a drain gives
- * itself, short enough that a judge job is not stranded for an afternoon.
+ * this is assumed dead and reclaimable: comfortably past the 300s the drain's
+ * function is allowed, short enough that a judge job is not stranded for an afternoon.
  */
 const LOCK_TIMEOUT = "10 minutes";
 
 /** After this many failures a job stops costing money and starts being evidence. */
 export const MAX_ATTEMPTS = 5;
+
+/**
+ * How many times a job may be started. A handler that throws is stopped at
+ * `MAX_ATTEMPTS` by `fail`; this is for one that kills its worker, which never
+ * gets as far as `fail` and would otherwise be started again for ever.
+ *
+ * The kinds in `spared` get one start more. They have something plainer to do
+ * on their last attempt than fail, and a worker that died during it has not
+ * done it yet.
+ */
+const startLimit = (spared: readonly string[]) =>
+  spared.length === 0
+    ? sql`${MAX_ATTEMPTS}::int`
+    : sql`CASE WHEN kind IN (${sql.join(
+        spared.map((k) => sql`${k}`),
+        sql`, `,
+      )}) THEN ${MAX_ATTEMPTS + 1}::int ELSE ${MAX_ATTEMPTS}::int END`;
 
 export async function enqueue(
   kind: string,
@@ -46,9 +63,14 @@ export async function enqueue(
 /**
  * Claim up to `limit` due jobs. One statement, so it needs no transaction of
  * its own: `SKIP LOCKED` is what makes overlapping drain invocations safe, and
- * two workers racing simply take different rows.
+ * two workers racing simply take different rows. Jobs that have been started
+ * as often as they may be are left for `buryAbandoned`.
  */
-export async function claim(limit: number, worker: string): Promise<Job[]> {
+export async function claim(
+  limit: number,
+  worker: string,
+  spared: readonly string[] = [],
+): Promise<Job[]> {
   const rows = await db.execute(sql`
     UPDATE job SET locked_at = now(), locked_by = ${worker},
                    attempts = attempts + 1
@@ -57,6 +79,7 @@ export async function claim(limit: number, worker: string): Promise<Job[]> {
       WHERE completed_at IS NULL
         AND run_after <= now()
         AND (locked_at IS NULL OR locked_at < now() - ${LOCK_TIMEOUT}::interval)
+        AND attempts < ${startLimit(spared)}
       ORDER BY run_after
       FOR UPDATE SKIP LOCKED
       LIMIT ${limit}
@@ -69,6 +92,49 @@ export async function claim(limit: number, worker: string): Promise<Job[]> {
     payload: r.payload,
     attempts: r.attempts as number,
   }));
+}
+
+/**
+ * Give up on jobs whose worker died on the last start they had. The row is kept
+ * like any other dead job's, with whatever error an earlier attempt left.
+ */
+export async function buryAbandoned(
+  spared: readonly string[] = [],
+): Promise<number> {
+  const rows = await db.execute(sql`
+    UPDATE job SET
+      locked_at = NULL,
+      locked_by = NULL,
+      completed_at = now(),
+      error = concat_ws(E'\\nBefore that: ',
+        'The worker died ' || attempts || ' times without finishing.', error)
+    WHERE completed_at IS NULL
+      AND locked_at < now() - ${LOCK_TIMEOUT}::interval
+      AND attempts >= ${startLimit(spared)}
+    RETURNING id
+  `);
+  return rows.rows.length;
+}
+
+/**
+ * Put back jobs that were claimed and never started, as they were: claiming
+ * counted an attempt they did not have, and five of those would give up on work
+ * nobody had tried. Only this worker's own, in case a lock has since expired
+ * and someone else holds the job.
+ */
+export async function release(
+  ids: readonly string[],
+  worker: string,
+): Promise<void> {
+  if (ids.length === 0) return;
+  await db.execute(sql`
+    UPDATE job SET locked_at = NULL, locked_by = NULL, attempts = attempts - 1
+    WHERE locked_by = ${worker} AND completed_at IS NULL
+      AND id IN (${sql.join(
+        ids.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      )})
+  `);
 }
 
 export async function complete(id: string): Promise<void> {
