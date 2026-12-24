@@ -28,6 +28,13 @@ export function SaveToggle({
 }) {
   const router = useRouter();
   const [saved, setSaved] = useState(defaultSaved);
+  // What is saved may be known only after the toggle is drawn (Explore reads
+  // it apart from the places), so a new answer replaces the first one.
+  const [told, setTold] = useState(defaultSaved);
+  if (told !== defaultSaved) {
+    setTold(defaultSaved);
+    setSaved(defaultSaved);
+  }
   const [pending, start] = useTransition();
 
   const toggle = () => {
