@@ -7,7 +7,7 @@ import type {
 import type { EventKind, Severity } from "../domain/watch/event.ts";
 import type { BriefingOffer } from "../domain/watch/interrupt.ts";
 import type { Verdict } from "../domain/watch/judge.ts";
-import { db } from "./client.ts";
+import { db, type Queryable } from "./client.ts";
 import { stillAffects } from "./matches.ts";
 import { passHeld } from "./passes.ts";
 
@@ -170,28 +170,30 @@ export async function unresolvedStops(
 export type SavedBriefing = { id: string };
 
 /**
- * Write the briefing, the delivery marks and the intervention rows as one
- * thing. `ON CONFLICT DO NOTHING` returning nothing means another run got there
- * first — the caller stops rather than sending a second copy.
+ * Write the briefing, the delivery marks and the intervention rows. `ON CONFLICT
+ * DO NOTHING` returning nothing means another run got there first — the caller
+ * stops rather than sending a second copy.
  *
- * Neon's HTTP driver cannot open a transaction, so this is three statements
- * gated on the first: the insert is the claim, and the marks only follow a
- * claim that won. A crash between them leaves a briefing whose items are not
- * marked delivered, which repeats one morning's news at worst; the reverse
- * order would lose it entirely.
+ * Three statements that are only true together, so they take the caller's
+ * transaction (src/dal/tx.ts) and have no default connection to run apart on: a
+ * briefing whose items are not marked repeats them tomorrow, and one with no
+ * intervention rows recommends a change nobody can accept.
  */
-export async function saveBriefing(row: {
-  tripId: string;
-  date: string;
-  dayIndex: number;
-  quiet: boolean;
-  document: Briefing;
-  emailTo: string | null;
-  matchIds: readonly string[];
-  /** One per event: what the traveller was offered about it, and until when. */
-  offers: readonly BriefingOffer[];
-}): Promise<SavedBriefing | null> {
-  const inserted = await db.execute(sql`
+export async function saveBriefing(
+  conn: Queryable,
+  row: {
+    tripId: string;
+    date: string;
+    dayIndex: number;
+    quiet: boolean;
+    document: Briefing;
+    emailTo: string | null;
+    matchIds: readonly string[];
+    /** One per event: what the traveller was offered about it, and until when. */
+    offers: readonly BriefingOffer[];
+  },
+): Promise<SavedBriefing | null> {
+  const inserted = await conn.execute(sql`
     INSERT INTO briefing (trip_id, day, day_index, quiet, document, email_to)
     VALUES (${row.tripId}, ${row.date}::date, ${row.dayIndex}, ${row.quiet},
             ${JSON.stringify(row.document)}::jsonb, ${row.emailTo})
@@ -202,7 +204,7 @@ export async function saveBriefing(row: {
   if (!id) return null;
 
   if (row.matchIds.length > 0) {
-    await db.execute(sql`
+    await conn.execute(sql`
       UPDATE event_match SET delivered_at = now()
       WHERE id = ANY(${sql`ARRAY[${sql.join(
         row.matchIds.map((m) => sql`${m}::uuid`),
@@ -216,7 +218,7 @@ export async function saveBriefing(row: {
   // the kill criteria read. Each carries what it offered and when it expires,
   // so the sweep can mark it `ignored` and the card can still show it later.
   if (row.offers.length > 0) {
-    await db.execute(sql`
+    await conn.execute(sql`
       INSERT INTO intervention (trip_id, event_id, channel, offer, expires_at, briefing_id)
       SELECT ${row.tripId}::uuid, (o->>'eventId')::uuid,
              'briefing'::delivery_channel, o->'offer',

@@ -17,6 +17,7 @@ import { briefingOfferFor } from "../dal/interventions.ts";
 import { enqueue } from "../dal/jobs.ts";
 import { placeNames } from "../dal/places.ts";
 import { loadTrip } from "../dal/trips.ts";
+import { withTransaction } from "../dal/tx.ts";
 import { dayKey } from "../domain/trip/document.ts";
 import {
   type Briefer,
@@ -253,23 +254,25 @@ async function finish(
     : new Map();
 
   const emailTo = await recipientFor(tripId);
-  const saved = await saveBriefing({
-    tripId,
-    date,
-    dayIndex: input.day.index,
-    quiet: briefing.quiet,
-    document: briefing,
-    emailTo,
-    matchIds: briefing.matchIds,
-    // One per event, not per pair: the same rain over two stops is one thing
-    // the traveller was told (src/dal/briefings.ts).
-    offers: briefingOffers({
-      items: taken,
-      change: briefing.change,
-      clocks,
-      now: input.now,
+  const saved = await withTransaction((tx) =>
+    saveBriefing(tx, {
+      tripId,
+      date,
+      dayIndex: input.day.index,
+      quiet: briefing.quiet,
+      document: briefing,
+      emailTo,
+      matchIds: briefing.matchIds,
+      // One per event, not per pair: the same rain over two stops is one thing
+      // the traveller was told (src/dal/briefings.ts).
+      offers: briefingOffers({
+        items: taken,
+        change: briefing.change,
+        clocks,
+        now: input.now,
+      }),
     }),
-  });
+  );
 
   if (!saved) {
     return { ok: false, tripId, date, reason: "already-written" };
