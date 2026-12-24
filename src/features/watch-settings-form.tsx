@@ -207,7 +207,13 @@ export function WatchSettingsForm({
           </div>
           <Divider />
           <div className="flex items-center gap-3 px-3.5 py-2.5">
-            <span className="flex-1 text-small font-medium">Email</span>
+            <div className="flex-1">
+              <div className="text-small font-medium">Email</div>
+              <div className="text-mini text-ink-faint">
+                Only to a confirmed address, which for now means signing in with
+                Google
+              </div>
+            </div>
             <Toggle
               label="Email"
               on={settings.channels.includes("email")}
