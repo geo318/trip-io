@@ -11,14 +11,18 @@ import { Body, Notice, Screen, Title } from "~/ui";
 
 // Keep the splash up until the stored session has been read: without that the
 // sign-in screen flashes for a moment before a signed-in traveller's trips.
+// The stored one is enough to open on. `isPending` lasts until the server has
+// answered, which on a mountain road can be a long time or never.
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const { data: session, isPending } = authClient.useSession();
 
+  const waiting = isPending && !session;
+
   useEffect(() => {
-    if (!isPending) SplashScreen.hide();
-  }, [isPending]);
+    if (!waiting) SplashScreen.hide();
+  }, [waiting]);
 
   // A sign-out made with no connection may have left push to turn off.
   const signedOut = !isPending && !session;
@@ -28,7 +32,7 @@ export default function RootLayout() {
     return onForeground(AppState, () => void finishRelease());
   }, [signedOut]);
 
-  if (isPending) return null;
+  if (waiting) return null;
 
   return (
     <SafeAreaProvider>
