@@ -197,6 +197,13 @@
       "when": 1798146413196,
       "tag": "0027_foreign_key_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798147252146,
+      "tag": "0028_rejected_places_leave_plans",
+      "breakpoints": true
     }
   ]
 }
