@@ -8,8 +8,14 @@ import { safeNext } from "@/lib/safe-next";
 import { Button } from "@/ui/button";
 import { TextField } from "@/ui/field";
 import { Icon } from "@/ui/icon";
+import { attempt, UNREACHED } from "./attempt";
 
 type Mode = "sign-in" | "sign-up";
+
+/** What Better Auth answers, as far as this form reads it. */
+type Reply = {
+  error: { status?: number; code?: string; message?: string } | null;
+};
 
 /** Better Auth's messages are written for developers; these are for travellers. */
 function describe(error: { status?: number; code?: string; message?: string }) {
@@ -71,51 +77,52 @@ export function AuthForm({
     null,
   );
   const [error, setError] = useState<string | null>(null);
+  // React empties a form when its action ends, a failed one too. What was
+  // typed is put back, except the password, which never goes into the markup.
+  const [typed, setTyped] = useState({ name: "", email: "" });
 
   function done() {
     router.push(next);
     router.refresh();
   }
 
-  async function submit(form: FormData) {
+  /** Ask, and say why when it did not work. True when it did. */
+  async function ask(
+    kind: "email" | "google" | "guest",
+    request: () => Promise<Reply>,
+  ): Promise<boolean> {
     setError(null);
-    setPending("email");
+    setPending(kind);
+    const reply = await attempt(request);
+    const ok = reply !== null && !reply.error;
+    // Google's page is already opening: its button stays as it is until then.
+    if (!ok || kind !== "google") setPending(null);
+    if (!reply) setError(UNREACHED);
+    else if (reply.error) setError(describe(reply.error));
+    return ok;
+  }
+
+  async function submit(form: FormData) {
     const email = String(form.get("email") ?? "");
     const password = String(form.get("password") ?? "");
-    const { error } =
+    const named = String(form.get("name") ?? "").trim();
+    const name = named || email.split("@")[0];
+    setTyped({ name: named, email });
+    const ok = await ask("email", () =>
       mode === "sign-up"
-        ? await authClient.signUp.email({
-            email,
-            password,
-            name: String(form.get("name") ?? "").trim() || email.split("@")[0],
-          })
-        : await authClient.signIn.email({ email, password });
-    setPending(null);
-    if (error) setError(describe(error));
-    else done();
+        ? authClient.signUp.email({ email, password, name })
+        : authClient.signIn.email({ email, password }),
+    );
+    if (ok) done();
   }
 
-  async function google() {
-    setError(null);
-    setPending("google");
-    const { error } = await authClient.signIn.social({
-      provider: "google",
-      callbackURL: next,
-    });
-    // On success the browser is already leaving for Google.
-    if (error) {
-      setPending(null);
-      setError(describe(error));
-    }
-  }
+  const google = () =>
+    ask("google", () =>
+      authClient.signIn.social({ provider: "google", callbackURL: next }),
+    );
 
   async function guest() {
-    setError(null);
-    setPending("guest");
-    const { error } = await authClient.signIn.anonymous();
-    setPending(null);
-    if (error) setError(describe(error));
-    else done();
+    if (await ask("guest", () => authClient.signIn.anonymous())) done();
   }
 
   const busy = pending !== null;
@@ -155,6 +162,7 @@ export function AuthForm({
             label="Your name"
             name="name"
             autoComplete="name"
+            defaultValue={typed.name}
             placeholder="What should I call you?"
           />
         ) : null}
@@ -163,6 +171,7 @@ export function AuthForm({
           name="email"
           type="email"
           autoComplete="email"
+          defaultValue={typed.email}
           required
           placeholder="you@example.com"
         />
