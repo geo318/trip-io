@@ -47,6 +47,7 @@ import {
   PLANNER_STORAGE_KEY,
   turnReply,
 } from "./new-trip";
+import { arrival } from "./planner-arrival";
 import { OptionCards, TripSketchCard } from "./planner-cards";
 
 // The conversation on /new. The traveller writes, the planner replies
@@ -72,11 +73,13 @@ function restore(): Conversation | null {
   }
 }
 
-function keep(conversation: Conversation) {
+/** Whether it was kept: without storage it does not survive leaving the page. */
+function store(conversation: Conversation): boolean {
   try {
     sessionStorage.setItem(PLANNER_STORAGE_KEY, JSON.stringify(conversation));
+    return true;
   } catch {
-    // Without storage the conversation simply does not survive leaving the page.
+    return false;
   }
 }
 
@@ -120,6 +123,13 @@ async function takeTurn(state: IntakeState, messages: IntakeMessage[]) {
   return body.data;
 }
 
+/** A conversation nobody has started. */
+const blank = (today: string): Conversation => ({
+  messages: [],
+  state: initialState(today),
+  ready: false,
+});
+
 export function TripPlanner({
   today,
   initial,
@@ -132,11 +142,9 @@ export function TripPlanner({
   examples: string[];
 }) {
   const router = useRouter();
-  const [conversation, setConversation] = useState<Conversation>(() => ({
-    messages: [],
-    state: initialState(today),
-    ready: false,
-  }));
+  const [conversation, setConversation] = useState<Conversation>(() =>
+    blank(today),
+  );
   const [text, setText] = useState("");
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -144,7 +152,14 @@ export function TripPlanner({
   const [cardsError, setCardsError] = useState<string | null>(null);
   /** The cards to correct the request by hand, under the sketch. */
   const [details, setDetails] = useState(false);
-  const started = useRef(false);
+  /** Nothing has happened on this page yet. */
+  const first = useRef(true);
+  /** The landing page's sentence this page sent, while the address has it. */
+  const askedFor = useRef<string | null>(null);
+  /** This page's conversation is one the tab keeps. */
+  const kept = useRef(false);
+  /** The latest message sent: a reply to an earlier one is not shown. */
+  const turn = useRef(0);
   const end = useRef<HTMLDivElement>(null);
   /** Where the traveller is, once the browser says: the start until they name another. */
   const here = useRef<string | null>(null);
@@ -180,6 +195,9 @@ export function TripPlanner({
     [state.constraints],
   );
 
+  const keep = (next: Conversation) => {
+    kept.current = store(next);
+  };
   const update = (next: Conversation) => {
     setConversation(next);
     keep(next);
@@ -193,8 +211,13 @@ export function TripPlanner({
     });
 
   const send = async (raw: string, from: Conversation = conversation) => {
+    if (!waiting) await ask(raw, from);
+  };
+
+  const ask = async (raw: string, from: Conversation) => {
     const said = raw.trim().slice(0, INTAKE_MAX_CHARS);
-    if (!said || waiting) return;
+    if (!said) return;
+    const mine = ++turn.current;
     const asked: IntakeMessage[] = [
       ...from.messages,
       { role: "traveller", text: said },
@@ -204,46 +227,75 @@ export function TripPlanner({
     setWaiting(true);
     setConversation({ ...from, messages: asked });
     try {
-      const turn = await takeTurn(from.state, asked);
+      const answer = await takeTurn(from.state, asked);
+      if (mine !== turn.current) return;
       update({
-        messages: [...asked, { role: "planner", text: turn.reply }],
+        messages: [...asked, { role: "planner", text: answer.reply }],
         // A turn asked before the position came back starts from Tbilisi.
-        state: startHere(turn.state),
-        ready: turn.ready,
-        unsupported: turn.unsupported,
-        suggestions: turn.suggestions,
-        options: turn.options,
+        state: startHere(answer.state),
+        ready: answer.ready,
+        unsupported: answer.unsupported,
+        suggestions: answer.suggestions,
+        options: answer.options,
         // The cards stay down; a changed route or interests deals them again.
         choosing: from.choosing,
         picks: from.picks,
       });
     } catch (e) {
+      if (mine !== turn.current) return;
       // Unsent: the words go back in the box rather than into a transcript
       // nobody answered.
       setConversation(from);
       setText(said);
       setError((e as Error).message);
     } finally {
-      setWaiting(false);
+      if (mine === turn.current) setWaiting(false);
     }
   };
 
-  // Once, on arrival. A sentence from the landing page starts a new
-  // conversation and leaves the address, so a reload restores it instead of
-  // sending it again; otherwise the tab's conversation, if it has one.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, on mount
+  /** An empty page, and nothing still on its way to it. */
+  const startOver = () => {
+    turn.current++;
+    kept.current = false;
+    const fresh = { ...blank(today), state: startHere(initialState(today)) };
+    setConversation(fresh);
+    setText("");
+    setWaiting(false);
+    setError(null);
+    setCardsLoading(false);
+    setCardsError(null);
+    setDetails(false);
+    return fresh;
+  };
+
+  // Every arrival, not only the first: the page stays mounted between visits,
+  // and an effect runs again each time it is shown (planner-arrival.ts). A
+  // sentence from the landing page starts a new conversation and leaves the
+  // address, so a reload restores it instead of sending it again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on arrival, and when the address brings a sentence
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    if (initial?.trim()) {
+    const prompt = initial?.trim() || undefined;
+    const stored = restore();
+    const what = arrival({
+      prompt,
+      asked: askedFor.current,
+      first: first.current,
+      kept: kept.current,
+      stored: stored !== null,
+    });
+    first.current = false;
+    askedFor.current = prompt ?? null;
+    if (what === "ask" && prompt) {
       forgetConversation();
       router.replace("/new");
-      void send(initial);
-      return;
+      void ask(prompt, startOver());
+    } else if (what === "clear") {
+      startOver();
+    } else if (what === "restore" && stored) {
+      kept.current = true;
+      setConversation(stored);
     }
-    const kept = restore();
-    if (kept) setConversation(kept);
-  }, []);
+  }, [initial]);
 
   // Where the traveller is, asked once: a trip planned from a village in
   // Guria should not begin with a drive from Tbilisi. Refused, unavailable or
