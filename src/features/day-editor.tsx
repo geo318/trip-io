@@ -16,6 +16,7 @@ import { Eyebrow, Num } from "@/ui/text";
 import { attempt, UNREACHED } from "./attempt";
 import type { Gap, ProblemView } from "./day-timing";
 import { CheckpointRow } from "./itinerary";
+import { instant, validTiming } from "./stop-time";
 import { UndoButton } from "./trip-actions";
 import { duration } from "./trip-model";
 
@@ -48,10 +49,6 @@ type Preview = {
   overflow: boolean;
   remaining: { message: string }[];
 };
-
-/** An instant from a Tbilisi date and wall-clock time. */
-const instant = (date: string, hhmm: string) =>
-  new Date(`${date}T${hhmm}:00+04:00`).toISOString();
 
 const clock = (iso: string) =>
   new Intl.DateTimeFormat("en-GB", {
@@ -138,7 +135,7 @@ function StopEditor({
   const [checking, setChecking] = useState(false);
 
   const length = Number(minutes);
-  const valid = Number.isInteger(length) && length >= 5 && length <= 720;
+  const valid = validTiming(time, length);
   const moved = node ? clock(node.startsAt) !== time : false;
   const resized = node ? node.durationMin !== length : false;
   const changed = moved || resized;
