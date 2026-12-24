@@ -31,14 +31,23 @@ class BuildFailure extends Error {
 class Cancelled extends Error {}
 
 const POLL_MS = 3000;
+/** Checks in a row that may fail before the build is given up on: a minute. */
+const MAX_LOST = 20;
 
 /** Waits on a build another call is running, until it has a trip or has none. */
 async function awaitBuild(requestId: string, alive: () => boolean) {
+  let lost = 0;
   while (alive()) {
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    const res = await apiClient.api.trips.generate[":requestId"].$get({
-      param: { requestId },
-    });
+    // A connection lost for a moment is asked over again: the build goes on.
+    const res = await apiClient.api.trips.generate[":requestId"]
+      .$get({ param: { requestId } })
+      .catch(() => null);
+    if (!res || res.status >= 500) {
+      if (++lost >= MAX_LOST) break;
+      continue;
+    }
+    lost = 0;
     const body = (await res.json().catch(() => null)) as {
       status?: string;
       tripId?: string;
@@ -63,7 +72,13 @@ async function generate(
     apiClient.api.trips.generate.$post({
       json: { ...constraints, requestId },
     }),
-  );
+  ).catch((error: unknown) => {
+    // The connection dropped, not the build: a phone that slept, a proxy that
+    // would not wait. Where it stands is asked for instead.
+    if (requestId && error instanceof TypeError) return null;
+    throw error;
+  });
+  if (!res) return awaitBuild(requestId as string, alive);
   const status = res.status as number;
   const body = (await res.json().catch(() => null)) as {
     id?: string;
@@ -95,10 +110,11 @@ export function CancelBuild({ requestId }: { requestId?: string }) {
       onClick={async () => {
         if (!requestId) return router.push("/new");
         setBusy(true);
-        const res = await apiClient.api.trips.generate[
-          ":requestId"
-        ].cancel.$post({ param: { requestId } });
-        const body = (await res.json().catch(() => null)) as {
+        // Leaving is what was asked for, whether or not the server heard.
+        const res = await apiClient.api.trips.generate[":requestId"].cancel
+          .$post({ param: { requestId } })
+          .catch(() => null);
+        const body = (await res?.json().catch(() => null)) as {
           cancelled?: boolean;
         } | null;
         if (body?.cancelled === false) return;

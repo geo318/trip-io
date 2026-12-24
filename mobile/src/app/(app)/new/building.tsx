@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import type { InferResponseType } from "hono/client";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { bodyOf, client, messageOf, read, statusOf } from "~/api";
@@ -24,7 +25,17 @@ type Constraints = Parameters<
   ReturnType<typeof client>["trips"]["generate"]["$post"]
 >[0]["json"];
 
+type BuildState = InferResponseType<
+  ReturnType<typeof client>["trips"]["generate"][":requestId"]["$get"],
+  200
+>;
+
 const POLL_MS = 3000;
+/** Checks in a row that may fail before the build is given up on: a minute. */
+const MAX_LOST = 20;
+
+/** The request never got an answer, as opposed to getting a bad one. */
+const dropped = (e: unknown) => e instanceof TypeError;
 
 /** What is being done, in the order it is done. Not a progress report. */
 const STEPS = [
@@ -58,25 +69,45 @@ export default function Building() {
 
     /** Another call is composing it: wait for where it ends up. */
     const wait = async () => {
+      let lost = 0;
       while (alive.current) {
         await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-        const state = await read(
-          client().trips.generate[":requestId"].$get({
-            param: { requestId: r },
-          }),
-        );
+        let state: BuildState;
+        try {
+          state = await read(
+            client().trips.generate[":requestId"].$get({
+              param: { requestId: r },
+            }),
+          );
+          lost = 0;
+        } catch (e) {
+          // A connection lost for a moment: the build goes on without it.
+          if (!dropped(e) || ++lost >= MAX_LOST) throw e;
+          continue;
+        }
         if (state.status === "done") return done(state.tripId);
-        if (state.status !== "pending") return settle({ kind: "cancelled" });
+        if (state.status === "cancelled") return settle({ kind: "cancelled" });
+        // Released: the call that held it failed.
+        if (state.status === "unknown") {
+          return settle({
+            kind: "failed",
+            message: "The trip could not be built. Go back and try again.",
+          });
+        }
       }
     };
 
     (async () => {
       try {
         const wanted = JSON.parse(c) as Constraints;
-        const response = await client().trips.generate.$post({
-          json: { ...wanted, requestId: r },
-        });
-        if (response.status === 202) return await wait();
+        const response = await client()
+          .trips.generate.$post({ json: { ...wanted, requestId: r } })
+          .catch((e: unknown) => {
+            // The connection dropped, not the build: ask where it stands.
+            if (dropped(e)) return null;
+            throw e;
+          });
+        if (!response || response.status === 202) return await wait();
         const built = await read(response);
         if ("id" in built) done(built.id);
       } catch (e) {
