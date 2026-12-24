@@ -1,5 +1,6 @@
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
+import { dailyAllowance } from "../domain/trip/generate/feasibility.ts";
 import type {
   ComposeFeedback,
   ComposeInput,
@@ -86,9 +87,23 @@ Rules:
 - A candidate with "mustSee" is a sight the traveller asked for by name. Every one is a stop, on
   a day spent in one of its "areas", in a slot its hours and the daylight allow. Plan the rest of
   that day around it.
-- When "budgetEur" is thin for the party and the days (under €30 a person a day), favour what
-  costs nothing — churches, monasteries, viewpoints, walks, old streets — and eateries and cafés
-  over restaurants.
+- Mix the days. At most two sights of one kind in a day (three when packed): after a church, a
+  view, an old street, a market or a walk before another church. Over the trip no one kind is
+  more than half the visits, when there is something else to see. Every interest in "interests"
+  gets at least one visit. Lunch and dinner are at a different place each time. When the
+  traveller chose one interest only, vary within it: a fortress, a monastery and an old quarter,
+  not three monasteries.
+- "guides" is how many local guidebooks list a sight and "tours" how many guided tours stop there.
+  A sight on guides and tours is one people travel for; prefer it to one with neither.
+- "seen" is a place this traveller already visits on another trip. Prefer somewhere new; go back
+  only for what nothing else in the place can stand in for.
+- "eur" is a usual price in euros: a room for a night, a dinner for one adult (lunch is three
+  quarters of it), a ticket for one. No "eur" is free. "budgetEur" is for everyone and the whole
+  trip, flights left out, and "eurPerPersonDay" is what it leaves one person for a day: beds,
+  meals, tickets and getting about. Under 45, choose the cheapest beds, eateries and cafés over
+  restaurants, and sights that cost nothing. From 45 to 120, guesthouses and simple hotels, a
+  restaurant for dinner and somewhere simple for lunch. Over 120, the best-rated hotels and
+  restaurants. Do not leave out the sights a place is known for to save on tickets.
 - Match the pace: relaxed means fewer stops.
 - Do not set clock times. Slots and durations are enough.
 - "notes" holds the traveller's own wishes, in their words. Treat them as preferences when
@@ -108,6 +123,10 @@ const userTurn = (input: ComposeInput) =>
       party: input.constraints.party,
       mobility: input.constraints.mobility,
       budgetEur: input.constraints.budgetEur,
+      eurPerPersonDay: Math.max(
+        0,
+        Math.round(dailyAllowance(input.constraints).daily),
+      ),
       notes: input.constraints.notes,
       home: input.constraints.home && {
         name: input.constraints.home.name,
@@ -127,6 +146,10 @@ const userTurn = (input: ComposeInput) =>
       ...(c.rating?.rank
         ? { townRank: `#${c.rating.rank.rank} of ${c.rating.rank.of}` }
         : {}),
+      ...(c.guides?.listedBy ? { guides: c.guides.listedBy } : {}),
+      ...(c.guides?.tours ? { tours: c.guides.tours } : {}),
+      ...(c.eur ? { eur: c.eur } : {}),
+      ...(c.seen ? { seen: true } : {}),
       ...(c.mustSee ? { mustSee: true } : {}),
       outdoor: c.outdoor,
       hours: c.hours,
