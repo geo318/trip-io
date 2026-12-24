@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { estimate } from "./costs.ts";
 import { dayKey, sortedNodes, type TripDoc } from "./document.ts";
 
 // "Ask about your trip." The traveller's question is answered from the trip
@@ -46,8 +47,13 @@ export function askContext(
   places: ReadonlyMap<string, AskPlace>,
   matches: readonly AskMatch[],
 ): string {
+  const cost = estimate(
+    doc,
+    new Map([...places].map(([id, p]) => [id, p.category])),
+  );
   const lines = [
     `Trip: ${doc.trip.title}, pace ${doc.trip.pace}, budget ${doc.trip.budget || "not set"}.`,
+    `Estimated cost at usual prices, not quotes, for everyone, flights left out: €${cost.total} (places to stay €${cost.parts.beds}, food €${cost.parts.food}, getting around €${cost.parts.transport}, tickets €${cost.parts.tickets}).`,
   ];
   let day = "";
   for (const { id, node } of sortedNodes(doc.nodes)) {
