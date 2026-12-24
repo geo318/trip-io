@@ -187,24 +187,38 @@ const toPair = (r: Record<string, unknown>): MatchedPair => ({
 });
 
 /**
- * Claim unjudged pairs for the judge queue. The claim is the UPDATE: setting
- * `queued_at` under a `WHERE queued_at IS NULL` is what makes enqueueing
- * idempotent across overlapping matcher runs, and what lets an escalated event
- * be re-queued simply by clearing the column again.
+ * Claim unjudged pairs and post a judge job for each, in one statement: a pair
+ * stamped as queued with no job behind it is judged by nobody, ever. The claim
+ * is the UPDATE: setting `queued_at` under a `WHERE queued_at IS NULL` is what
+ * makes this idempotent across overlapping matcher runs, and what lets an
+ * escalated event be re-queued simply by clearing the column again.
+ *
+ * Each job is due a microsecond after the one that matters more, because the
+ * queue runs in the order jobs fall due and these are all posted at once.
  */
-export async function claimForJudging(limit: number): Promise<MatchedPair[]> {
+export async function queueForJudging(
+  limit: number,
+  kind: string,
+): Promise<number> {
   const rows = await db.execute(sql`
-    UPDATE event_match SET queued_at = now()
-    WHERE id IN (
-      SELECT id FROM event_match
-      WHERE judged_at IS NULL AND queued_at IS NULL
-      ORDER BY score DESC
-      LIMIT ${limit}
-      FOR UPDATE SKIP LOCKED
+    WITH claimed AS (
+      UPDATE event_match SET queued_at = now()
+      WHERE id IN (
+        SELECT id FROM event_match
+        WHERE judged_at IS NULL AND queued_at IS NULL
+        ORDER BY score DESC
+        LIMIT ${limit}
+        FOR UPDATE SKIP LOCKED
+      )
+      RETURNING id, score
     )
-    RETURNING id, event_id, trip_id, node_id, score
+    INSERT INTO job (kind, payload, run_after)
+    SELECT ${kind}::text, jsonb_build_object('matchId', id),
+           now() + row_number() OVER (ORDER BY score DESC) * interval '1 microsecond'
+    FROM claimed
+    RETURNING id
   `);
-  return rows.rows.map(toPair);
+  return rows.rows.length;
 }
 
 /** Judged, routed and logged — including the drops. */
