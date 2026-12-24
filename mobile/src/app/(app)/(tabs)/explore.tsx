@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { client, messageOf, read } from "~/api";
 import { words } from "~/format";
@@ -73,11 +73,16 @@ export default function Explore() {
 
   const overview = useLoad(loadOverview);
   const list = useLoad(() => loadPlaces(area, group, q));
-  // The filters are not the screen's focus: a change reads again by hand.
-  const choose = <T,>(set: (value: T) => void, value: T) => {
-    set(value);
-    list.refresh();
-  };
+  // The filters are not the screen's focus, so a change reads again here, once
+  // the choice is on screen: a read started in the tap would carry the last one.
+  const { refresh } = list;
+  const arrived = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on each new choice
+  useEffect(() => {
+    // The first read is useLoad's own.
+    if (arrived.current) refresh();
+    arrived.current = true;
+  }, [area, group, q, refresh]);
 
   const keep = async (placeId: string, saved: boolean) => {
     setFailure(null);
@@ -115,7 +120,7 @@ export default function Explore() {
         <TextInput
           value={text}
           onChangeText={setText}
-          onSubmitEditing={() => choose(setQ, text.trim())}
+          onSubmitEditing={() => setQ(text.trim())}
           returnKeyType="search"
           placeholder="Search places"
           placeholderTextColor={p.inkFaint}
@@ -127,7 +132,7 @@ export default function Explore() {
             label="Clear"
             onPress={() => {
               setText("");
-              choose(setQ, "");
+              setQ("");
             }}
           />
         ) : null}
@@ -145,24 +150,20 @@ export default function Explore() {
               key={a.slug}
               label={`${a.name} · ${a.curated + a.verified}`}
               on={area === a.slug}
-              onPress={() => choose(setArea, area === a.slug ? null : a.slug)}
+              onPress={() => setArea(area === a.slug ? null : a.slug)}
             />
           ))}
         </Row>
       </ScrollView>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         <Row gap={6}>
-          <Chip
-            label="All"
-            on={!group}
-            onPress={() => choose(setGroup, null)}
-          />
+          <Chip label="All" on={!group} onPress={() => setGroup(null)} />
           {GROUPS.map(([key, label]) => (
             <Chip
               key={key}
               label={label}
               on={group === key}
-              onPress={() => choose(setGroup, key)}
+              onPress={() => setGroup(key)}
             />
           ))}
         </Row>
