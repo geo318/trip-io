@@ -1,3 +1,4 @@
+import { recordCheck } from "../dal/checks.ts";
 import {
   purgeExpiredEvents,
   regionsToSense,
@@ -11,6 +12,7 @@ import {
   DEFAULT_HORIZON_HOURS,
   detectWeather,
   type Forecaster,
+  SOURCE,
 } from "../domain/watch/weather.ts";
 import { openMeteo } from "../infra/open-meteo.ts";
 
@@ -50,6 +52,15 @@ export type SenseReport = {
  * the size of the weather rather than the size of the year.
  */
 export const EVENT_RETENTION_DAYS = 30;
+
+/**
+ * One region failing is that region's bad hour. Every region failing is the
+ * source being down, and a run that got nothing must not look like one that
+ * found nothing.
+ */
+export const everyRegionFailed = (
+  report: Pick<SenseReport, "regions" | "failed">,
+): boolean => report.regions > 0 && report.failed === report.regions;
 
 /**
  * Regions asked about at once. One at a time, a slow provider and sixty regions
@@ -95,6 +106,8 @@ async function senseRegion(
     }
   }
 
+  // Last, so a region counts as checked only once its events are stored.
+  await recordCheck(SOURCE, observedAt, region.slug);
   return { ...base, events, escalated };
 }
 
@@ -128,6 +141,12 @@ export async function senseWeather(deps: SenseDeps = {}): Promise<SenseReport> {
     },
   );
 
+  const failed = byRegion.filter((r) => r.error).length;
+  // No live trip anywhere is a run that worked: there was nobody to ask for.
+  if (!everyRegionFailed({ regions: regions.length, failed })) {
+    await recordCheck(SOURCE, observedAt);
+  }
+
   // Housekeeping belongs to the loop that creates the rows. Events an
   // intervention cites are kept whatever their age (src/dal/events.ts).
   const purged = await purgeExpiredEvents(EVENT_RETENTION_DAYS);
@@ -137,7 +156,7 @@ export async function senseWeather(deps: SenseDeps = {}): Promise<SenseReport> {
     purged,
     events: byRegion.reduce((n, r) => n + r.events, 0),
     escalated: byRegion.reduce((n, r) => n + r.escalated, 0),
-    failed: byRegion.filter((r) => r.error).length,
+    failed,
     byRegion,
     ms: Date.now() - started,
   };

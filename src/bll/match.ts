@@ -1,5 +1,7 @@
+import { recordCheck } from "../dal/checks.ts";
 import { enqueue } from "../dal/jobs.ts";
 import { claimForJudging, matchEvents } from "../dal/matches.ts";
+import { MATCH_CHECK } from "../domain/watch/checks.ts";
 
 // Stage 3, wired up. The join is the data layer's (src/dal/matches.ts); what
 // lives here is the order: match, then claim, then enqueue.
@@ -31,6 +33,9 @@ export async function runMatch(limit = MATCH_LIMIT): Promise<MatchReport> {
   for (const pair of claimed) {
     await enqueue(JUDGE_JOB, { matchId: pair.id });
   }
+
+  // Stamped with when it began: events stored since then have not been matched.
+  await recordCheck(MATCH_CHECK, new Date(started).toISOString());
 
   return {
     matched: matched.length,

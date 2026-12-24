@@ -1,3 +1,4 @@
+import { recordCheck } from "../dal/checks.ts";
 import { streetCluster, upsertCorroborated } from "../dal/events.ts";
 import { enqueue } from "../dal/jobs.ts";
 import {
@@ -71,6 +72,7 @@ export async function senseNews(deps: SenseNewsDeps = {}): Promise<NewsReport> {
       }));
       const ids = await storeItems(source.id, source.language, fresh);
       for (const itemId of ids) await enqueue(EXTRACT_JOB, { itemId });
+      await recordCheck(source.id, new Date().toISOString());
       queued += ids.length;
       bySource.push({
         source: source.id,

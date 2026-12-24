@@ -1,3 +1,4 @@
+import { recordCheck } from "../dal/checks.ts";
 import { enqueue } from "../dal/jobs.ts";
 import {
   insertProposal,
@@ -76,6 +77,7 @@ export async function senseRoadNotices(
       publishedAt: notice.publishedAt,
     });
   }
+  await recordCheck(NOTICE_SOURCE, new Date().toISOString());
   return { fetched: notices.length, queued: ids.length, failed: 0 };
 }
 
