@@ -6,6 +6,13 @@ import {
 } from "../../catalogue/destinations.ts";
 import { haversineM } from "../../geo.ts";
 import { plural } from "../../plural.ts";
+import {
+  CHILD_SHARE,
+  DORM_BED_EUR,
+  FUEL_EUR_PER_KM,
+  SEAT_EUR_PER_KM,
+  SEATS_PER_CAR,
+} from "../costs.ts";
 import { straightLineTravel } from "../travel.ts";
 import { type Constraints, routeOf } from "./constraints.ts";
 import { addDays } from "./schedule.ts";
@@ -55,19 +62,10 @@ const HEAVY_DRIVING_MIN_PER_DAY = 3 * 60;
  * three simple meals (€13) and getting around town with an entry fee (€5).
  */
 const FLOOR_EUR_PER_DAY = 30;
-/** The dorm bed in the floor, which a night with family or friends saves. */
-const BED_EUR_PER_NIGHT = 12;
 /** Below this a day is hostels and marshrutkas; above it, guesthouses and restaurants. */
-const COMFORT_EUR_PER_DAY = 45;
+export const COMFORT_EUR_PER_DAY = 45;
 /** Above this, hotels and private drivers. */
-const GENEROUS_EUR_PER_DAY = 120;
-const CHILD_SHARE = 0.6;
-/** A marshrutka seat: Tbilisi–Mestia is about 470 km and 50 lari. */
-const TRANSPORT_EUR_PER_KM = 0.04;
-/** Fuel for one car: 8 l/100 km at about 3 lari a litre. */
-const FUEL_EUR_PER_KM = 0.09;
-/** Seats in a car, for how many cars a party of its own needs. */
-const SEATS_PER_CAR = 5;
+export const GENEROUS_EUR_PER_DAY = 120;
 
 const euros = (n: number) => `€${Math.round(n).toLocaleString("en-GB")}`;
 const hours = (min: number) => {
@@ -178,17 +176,27 @@ function judgeDays(c: Constraints): Judgement {
   return { level: "ok", note: "" };
 }
 
-function judgeBudget(c: Constraints): Judgement {
+/**
+ * What the budget leaves each adult for a day, once the road between places is
+ * paid and the nights that cost nothing are counted. A child is part of a share.
+ */
+export function dailyAllowance(c: Constraints) {
   const { adults, children } = c.party;
   const people = adults + children;
   const shares = adults + children * CHILD_SHARE;
   const km = routeLegs(routeOf(c)).reduce((sum, l) => sum + l.km, 0);
   const transport = c.ownCar
     ? km * FUEL_EUR_PER_KM * Math.ceil(people / SEATS_PER_CAR)
-    : km * TRANSPORT_EUR_PER_KM * people;
+    : km * SEAT_EUR_PER_KM * people;
   const freeNights = Math.min(c.freeNights, c.days);
-  const saved = BED_EUR_PER_NIGHT * freeNights * shares;
+  const saved = DORM_BED_EUR * freeNights * shares;
   const daily = (c.budgetEur - transport + saved) / c.days / shares;
+  return { daily, people, shares, transport, freeNights, saved };
+}
+
+function judgeBudget(c: Constraints): Judgement {
+  const { daily, people, shares, transport, freeNights, saved } =
+    dailyAllowance(c);
 
   if (daily < FLOOR_EUR_PER_DAY) {
     const least =
