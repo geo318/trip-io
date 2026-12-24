@@ -190,6 +190,13 @@
       "when": 1798146348834,
       "tag": "0026_job_created_at",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798146413196,
+      "tag": "0027_foreign_key_indexes",
+      "breakpoints": true
     }
   ]
 }

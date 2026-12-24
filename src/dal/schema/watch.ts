@@ -158,6 +158,9 @@ export const eventMatch = pgTable(
     // than in a NOT EXISTS that another transaction can race.
     uniqueIndex("event_match_event_node_idx").on(t.eventId, t.nodeId),
     index("event_match_trip_id_idx").on(t.tripId),
+    // The unique index leads with the event, so it cannot find a stop's matches,
+    // which every deleted stop has to.
+    index("event_match_node_id_idx").on(t.nodeId),
     // The judge queue drains rows that matched but haven't been judged yet;
     // partial, because judged rows are the ones that accumulate.
     index("event_match_unjudged_idx")
@@ -219,6 +222,7 @@ export const intervention = pgTable(
   (t) => [
     index("intervention_trip_id_idx").on(t.tripId),
     index("intervention_event_id_idx").on(t.eventId),
+    index("intervention_patch_id_idx").on(t.patchId),
     // The hourly sweep marks un-actioned interventions `ignored`.
     index("intervention_outcome_idx").on(t.outcome, t.sentAt),
     // One interrupt per event per trip, ever. The same rain over two stops is

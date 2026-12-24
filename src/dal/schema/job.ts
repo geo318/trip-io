@@ -26,10 +26,12 @@ export const job = pgTable(
     error: text("error"),
   },
   (t) => [
-    // The drain handler runs every minute and claims only unlocked, incomplete
-    // jobs; a partial index keeps that scan off the completed-job backlog.
+    // The drain claims unfinished jobs in the order they fall due; a partial
+    // index keeps that scan off the completed-job backlog. It covers locked rows
+    // too, because the claim also takes jobs whose lock has expired and Postgres
+    // only uses a partial index when the query implies its condition.
     index("job_claimable_idx")
       .on(t.runAfter)
-      .where(sql`${t.lockedAt} is null and ${t.completedAt} is null`),
+      .where(sql`${t.completedAt} is null`),
   ],
 );

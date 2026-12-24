@@ -41,7 +41,10 @@ export const tripGeneration = pgTable(
     attempts: jsonb("attempts").notNull(),
     createdAt: tstz("created_at"),
   },
-  (t) => [index("trip_generation_created_idx").on(t.createdAt)],
+  (t) => [
+    index("trip_generation_created_idx").on(t.createdAt),
+    index("trip_generation_trip_id_idx").on(t.tripId),
+  ],
 );
 
 // One row per "Build this trip". The browser mints the id, so a reload, a

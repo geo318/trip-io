@@ -44,6 +44,9 @@ export const modelCall = pgTable(
   (t) => [
     index("model_call_created_idx").on(t.createdAt),
     index("model_call_purpose_idx").on(t.purpose, t.createdAt),
+    // Deleting a trip or a match nulls these, and finds the rows by them.
+    index("model_call_trip_id_idx").on(t.tripId),
+    index("model_call_match_id_idx").on(t.matchId),
   ],
 );
 
