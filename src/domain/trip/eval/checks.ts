@@ -1,4 +1,6 @@
+import { sightKind } from "../../catalogue/kinds.ts";
 import { haversineM, type LonLat } from "../../geo.ts";
+import { estimate } from "../costs.ts";
 import {
   dayKey,
   nodeEnd,
@@ -333,6 +335,39 @@ function check(e: Expectation, trace: Trace): Omit<CheckResult, "kind"> {
         },
         `no visit to a ${e.categories.join(" or ")}`,
       );
+    case "withinBudget":
+      return needsPlan((d) => {
+        const cost = estimate(
+          d,
+          new Map(
+            Object.entries(trace.places).map(([id, p]) => [id, p.category]),
+          ),
+        );
+        return {
+          pass: cost.standing === "within",
+          got: `about €${cost.total} of €${cost.budgetEur ?? "no budget"} (${cost.standing})`,
+        };
+      }, "costs no more than the budget");
+    case "varied":
+      return needsPlan((d) => {
+        const all = new Set<string>();
+        const perDay = new Map<string, number>();
+        for (const n of Object.values(d.nodes)) {
+          const at = n.placeId ? trace.places[n.placeId] : undefined;
+          const kind = at && sightKind(at.category);
+          if (n.kind !== "visit" || n.meta.rest || !kind) continue;
+          all.add(kind);
+          const key = `${dayKey(n.startsAt)}: ${kind}`;
+          perDay.set(key, (perDay.get(key) ?? 0) + 1);
+        }
+        const over = [...perDay]
+          .filter(([, n]) => n > e.aDay)
+          .map(([key, n]) => `${key} ×${n}`);
+        return {
+          pass: over.length === 0 && all.size >= e.kinds,
+          got: `${all.size} kinds${over.length ? `; too many on ${list(over)}` : ""}`,
+        };
+      }, `at most ${e.aDay} of a kind a day, ${e.kinds} kinds or more in all`);
     case "homeBy":
       return needsPlan((d) => {
         const lastNode = sortedNodes(d.nodes).at(-1)?.node;

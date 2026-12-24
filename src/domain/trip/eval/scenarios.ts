@@ -38,7 +38,11 @@ export type Expectation =
   /** The last day's last drive arrives by this time ("12:00"). */
   | { kind: "homeBy"; time: string }
   /** No visit to a place of these categories: a museum for a traveller who did not choose one. */
-  | { kind: "noVisitsTo"; categories: string[] };
+  | { kind: "noVisitsTo"; categories: string[] }
+  /** The plan's estimated cost is no more than the budget (costs.ts). */
+  | { kind: "withinBudget" }
+  /** No more than this many sights of one kind on any day (kinds.ts), and at least this many kinds in all. */
+  | { kind: "varied"; aDay: number; kinds: number };
 
 export type Scenario = {
   id: string;
@@ -180,6 +184,25 @@ export const scenarios: Scenario[] = [
       { kind: "interests", includes: ["heritage"] },
       { kind: "built" },
       { kind: "noVisitsTo", categories: ["museum", "art_gallery"] },
+      { kind: "noRepeats" },
+    ],
+  },
+  {
+    id: "week-on-a-budget",
+    title: "A week through three places, on €50 a day each",
+    origin:
+      "The owner, 2026-12-24: plans ignored the budget, and visited the same kind of sight over and over",
+    today: "2026-12-24",
+    says: [
+      "7 days in Tbilisi, Kutaisi and Kakheti from 10 May, two of us, €50 a day each, history, nature and wine",
+      "Moderate pace",
+    ],
+    expect: [
+      { kind: "days", equals: 7 },
+      { kind: "interests", includes: ["heritage", "nature", "food"] },
+      { kind: "built" },
+      { kind: "withinBudget" },
+      { kind: "varied", aDay: 2, kinds: 4 },
       { kind: "noRepeats" },
     ],
   },
