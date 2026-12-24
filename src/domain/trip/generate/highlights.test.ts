@@ -117,6 +117,22 @@ describe("dealing and shuffling", () => {
     );
   });
 
+  test("within an interest, another kind of sight before the same again", () => {
+    const named = (name: string, category: string, score: number) => ({
+      ...card(name, "heritage", score),
+      category,
+    });
+    const churches = [9, 8, 7].map((s) =>
+      named(`Church ${s}`, "christian_place_of_worship", s),
+    );
+    const fort = named("Narikala", "fort", 6);
+    const statue = named("A statue", "sculpture_statue", 0.5);
+    assert.deepEqual(
+      dealHighlights([...churches, fort, statue], 3).map((h) => h.name),
+      ["Church 9", "Narikala", "Church 8"],
+    );
+  });
+
   test("a pool smaller than the count deals what it has", () => {
     assert.equal(dealHighlights(pool.slice(0, 2), 4).length, 2);
   });
