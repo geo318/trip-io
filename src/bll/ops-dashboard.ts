@@ -320,6 +320,7 @@ export async function loadDashboard(
   const stale: string[] = [];
   const stageAge: [string, string | null][] = [
     ["Sensing", pulse.senseAt],
+    ["Matching", pulse.matchedAt],
     ["Judging", pulse.judgedAt],
   ];
   for (const [stage, at] of stageAge) {

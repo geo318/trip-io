@@ -1,4 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
+import { MATCH_CHECK } from "../domain/watch/checks.ts";
+import { SOURCE as WEATHER_SOURCE } from "../domain/watch/weather.ts";
 import { db } from "./client.ts";
 
 // Everything the Phase 9 dashboard reads, and nothing it writes. Each query
@@ -385,14 +387,24 @@ export async function surveyCounts(
 
 export type PipelinePulse = {
   senseAt: string | null;
+  matchedAt: string | null;
   judgedAt: string | null;
   briefedAt: string | null;
 };
 
-/** When each stage last did something. Whole system, not the cohort: it asks whether the machine is running. */
+/**
+ * When each stage last did something. Whole system, not the cohort: it asks
+ * whether the machine is running. Sensing and matching are read from their own
+ * records of success, not from the events: a road report keeps the newest
+ * `observed_at` fresh while the weather has not been had for a day, and clear
+ * skies write no event at all.
+ */
 export async function pipelinePulse(): Promise<PipelinePulse> {
   const rows = await db.execute(sql`
-    SELECT (SELECT max(observed_at) FROM world_event) AS sense_at,
+    SELECT (SELECT succeeded_at FROM watch_check
+            WHERE source = ${WEATHER_SOURCE} AND region = '') AS sense_at,
+           (SELECT succeeded_at FROM watch_check
+            WHERE source = ${MATCH_CHECK} AND region = '') AS matched_at,
            (SELECT max(judged_at) FROM event_match) AS judged_at,
            (SELECT max(composed_at) FROM briefing) AS briefed_at
   `);
@@ -400,6 +412,7 @@ export async function pipelinePulse(): Promise<PipelinePulse> {
   const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
   return {
     senseAt: iso(r.sense_at),
+    matchedAt: iso(r.matched_at),
     judgedAt: iso(r.judged_at),
     briefedAt: iso(r.briefed_at),
   };
