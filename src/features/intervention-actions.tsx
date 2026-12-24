@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { apiClient } from "@/lib/hono-client";
 import { Button, QuietAction } from "@/ui/button";
+import { attempt, UNREACHED } from "./attempt";
+import { answerRefusal } from "./intervention-answer";
 
 /**
  * The card's three answers. Each is one request that either records the
@@ -13,13 +15,6 @@ import { Button, QuietAction } from "@/ui/button";
  */
 
 type Answer = "accept" | "dismiss" | "mute";
-
-const REFUSALS: Record<string, string> = {
-  "already-answered": "This was already answered on another device.",
-  "no-longer-applies":
-    "Your plan has changed since this was suggested, so it can’t be applied as it was.",
-  "nothing-to-apply": "There’s nothing to apply here.",
-};
 
 export function InterventionActions({
   id,
@@ -38,20 +33,13 @@ export function InterventionActions({
   const send = (answer: Answer) =>
     startTransition(async () => {
       setError(null);
-      const res = await apiClient.api.interventions[":id"][":answer"].$post({
-        param: { id, answer },
-      });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as {
-          error?: string;
-          messages?: string[];
-        } | null;
-        setError(
-          body?.messages?.[0] ??
-            REFUSALS[body?.error ?? ""] ??
-            "That didn’t go through. Try again in a moment.",
-        );
-      }
+      const res = await attempt(() =>
+        apiClient.api.interventions[":id"][":answer"].$post({
+          param: { id, answer },
+        }),
+      );
+      if (!res) return setError(UNREACHED);
+      if (!res.ok) setError(answerRefusal(await res.json().catch(() => null)));
       router.refresh();
     });
 
