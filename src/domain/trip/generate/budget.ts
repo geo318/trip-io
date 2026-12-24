@@ -18,22 +18,27 @@ const TABLE_WITHIN_M = 1_500;
 const LUNCH_HOUR = 13;
 
 export type Saving = {
-  /** The same place given up for the same one, whichever plan it is in. */
+  /** Names the change: a refused one is not offered again. */
   key: string;
   plan: Plan;
   /** Roughly, for one room or one adult: only to try the biggest first. */
   saves: number;
 };
 
-/** Every single change that makes the plan cheaper, the biggest saving first. */
+/**
+ * One change for each bed and table that has a cheaper stand-in, the biggest
+ * saving first. `refused` are the keys of changes that did not hold, because
+ * the place was shut, say: the next best is offered in their stead.
+ */
 export function savings(
   plan: Plan,
   candidates: readonly Candidate[],
   places: ReadonlyMap<string, Candidate>,
   adults: number,
+  refused: ReadonlySet<string> = new Set(),
 ): Saving[] {
-  const used = new Set(
-    plan.days.flatMap((d) => [d.stayId, ...d.stops.map((s) => s.placeId)]),
+  const eatenAt = new Set(
+    plan.days.flatMap((d) => d.stops.map((s) => s.placeId)),
   );
   const liked = (p: Candidate) => (p.rating ? ratingScore(p.rating) : 0);
   /** The best thought of the nearby places that cost less than this one. */
@@ -42,12 +47,13 @@ export function savings(
     withinM: number,
     options: readonly Candidate[],
     cost: (p: Candidate) => number,
+    allowed: (p: Candidate) => boolean,
   ) =>
     options
       .filter(
         (p) =>
           p.id !== was.id &&
-          !used.has(p.id) &&
+          allowed(p) &&
           cost(p) < cost(was) &&
           haversineM(p.lonLat, was.lonLat) <= withinM,
       )
@@ -62,11 +68,20 @@ export function savings(
   const room = (p: Candidate) => roomPrice(p.category).usual;
   for (const id of new Set(plan.days.map((d) => d.stayId))) {
     const was = id ? places.get(id) : undefined;
-    const now = was && instead(was, BED_WITHIN_M, beds, room);
-    if (!was || !now) continue;
+    if (!was) continue;
+    const key = (p: Candidate) => `${was.id}>${p.id}`;
+    // A bed already slept in on another night will do for this one too.
+    const now = instead(
+      was,
+      BED_WITHIN_M,
+      beds,
+      room,
+      (p) => !refused.has(key(p)),
+    );
+    if (!now) continue;
     const nights = plan.days.filter((d) => d.stayId === was.id).length;
     out.push({
-      key: `${was.id}>${now.id}`,
+      key: key(now),
       saves:
         (nights * (room(was) - room(now)) * Math.ceil(adults / 2)) / adults,
       plan: {
@@ -86,10 +101,18 @@ export function savings(
       if (stop.kind !== "meal" || !was) return;
       const cost = (p: Candidate) =>
         mealPrice(p.category, stop.slot === "evening" ? 19 : LUNCH_HOUR).usual;
-      const now = instead(was, TABLE_WITHIN_M, tables, cost);
+      // Shut for this meal is not shut for another, so the key names the meal.
+      const key = (p: Candidate) => `${i}.${j}:${was.id}>${p.id}`;
+      const now = instead(
+        was,
+        TABLE_WITHIN_M,
+        tables,
+        cost,
+        (p) => !eatenAt.has(p.id) && !refused.has(key(p)),
+      );
       if (!now) return;
       out.push({
-        key: `${was.id}>${now.id}`,
+        key: key(now),
         saves: cost(was) - cost(now),
         plan: {
           days: plan.days.map((d, k) =>

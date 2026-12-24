@@ -274,6 +274,35 @@ describe("the budget", () => {
     );
   });
 
+  test("a change that did not hold gives way to the next best", () => {
+    const plan: Plan = {
+      days: [day(1, stop(tables[0], "evening", "meal"))],
+    };
+    const other = place("Bakery", "casual_eatery", 3);
+    const all = [...town, other];
+    const places = new Map(all.map((p) => [p.id, p]));
+    const table = (refused?: Set<string>) =>
+      savings(plan, all, places, 2, refused).find((s) => s.key.includes(":"));
+    const first = table();
+    assert.ok(first);
+    const second = table(new Set([first.key]));
+    assert.ok(second);
+    assert.deepEqual(
+      new Set([first, second].map((s) => s.plan.days[0].stops[0].placeId)),
+      new Set([eatery.id, other.id]),
+    );
+  });
+
+  test("a cheaper bed slept in on one night will do for the others", () => {
+    const plan: Plan = {
+      days: [day(1), { ...day(2), stayId: guesthouse.id }],
+    };
+    assert.deepEqual(
+      savings(plan, town, byId, 2)[0].plan.days.map((d) => d.stayId),
+      [guesthouse.id, guesthouse.id],
+    );
+  });
+
   test("a thin budget is planned with cheaper beds; a good one is not", async () => {
     const rich = await run({ budgetEur: 700 });
     assert.ok(rich.ok);

@@ -512,8 +512,12 @@ export async function generate(
       best.result.cost.standing !== "within" &&
       tried.size < MAX_BUDGET_TRIES
     ) {
-      const next = savings(best.plan, candidates, places, c.party.adults).find(
-        (s) => !tried.has(s.key),
+      const [next] = savings(
+        best.plan,
+        candidates,
+        places,
+        c.party.adults,
+        tried,
       );
       if (!next) break;
       tried.add(next.key);
