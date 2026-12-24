@@ -4,7 +4,14 @@ import { StyleSheet, View } from "react-native";
 import { client, read } from "~/api";
 import { dayLabel } from "~/format";
 import { RouteMap } from "~/map";
-import { currentDay, daysOf, loadScreen, pointsOf } from "~/trip";
+import {
+  currentDay,
+  daysOf,
+  isOver,
+  loadScreen,
+  noBriefing,
+  pointsOf,
+} from "~/trip";
 import {
   Body,
   Button,
@@ -64,6 +71,8 @@ export default function Today() {
   const day = currentDay(daysOf(screen));
   const doc = page?.briefing.document;
   const change = page?.change ?? null;
+  const over = isOver(day, screen.doc.trip);
+  const awaiting = noBriefing({ over, watched: screen.watched });
   const openDay = () =>
     day &&
     router.push({
@@ -77,11 +86,13 @@ export default function Today() {
       {error ? <Notice tone="alert">{error}</Notice> : null}
       <Row>
         <Chip
-          dot={screen.watched ? "ok" : "idle"}
+          dot={screen.watched && !over ? "ok" : "idle"}
           label={
-            screen.watched
-              ? `Watching${doc ? ` · ${doc.sources} sources` : ""}`
-              : "Not watched"
+            over
+              ? "Finished"
+              : screen.watched
+                ? `Watching${doc ? ` · ${doc.sources} sources` : ""}`
+                : "Not watched"
           }
         />
       </Row>
@@ -95,11 +106,7 @@ export default function Today() {
               : screen.doc.trip.title}
         </Eyebrow>
         <Title>Good morning</Title>
-        <Body muted>
-          {doc
-            ? doc.greeting
-            : "Your first briefing arrives at 07:30, Tbilisi time."}
-        </Body>
+        <Body muted>{doc ? doc.greeting : awaiting.greeting}</Body>
       </View>
 
       {doc?.lines.length ? (
@@ -118,12 +125,9 @@ export default function Today() {
         <Notice tone="ok">
           Nothing to report this morning. If that changes, I will tell you.
         </Notice>
-      ) : (
-        <Notice>
-          No briefing yet. The first one is written at 07:30 on a morning with
-          stops.
-        </Notice>
-      )}
+      ) : awaiting.note ? (
+        <Notice>{awaiting.note}</Notice>
+      ) : null}
 
       {change ? (
         <Card tone="agent" style={styles.change}>

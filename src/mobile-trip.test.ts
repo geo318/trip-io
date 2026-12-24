@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  calmFor,
   conflictLine,
   currentDay,
   daysOf,
+  isOver,
   type ModelNode,
   type ModelScreen,
+  noBriefing,
   phaseOf,
   pointsOf,
   stopDetail,
@@ -164,6 +167,69 @@ describe("the phone's trip model", () => {
     assert.equal(phaseOf(trip, at("2026-09-10T00:00:00Z")), "soon");
     assert.equal(phaseOf(trip, at("2026-09-16T00:00:00Z")), "now");
     assert.equal(phaseOf(trip, at("2026-09-21T00:00:00Z")), "done");
+  });
+
+  describe("what a trip says when nothing waits for an answer", () => {
+    const rain = {
+      nodeId: "b",
+      kind: "weather.heavy_rain",
+      validFrom: "2026-09-16T11:30:00.000Z",
+      validTo: null,
+    };
+    const calm = (now: string, matches = [] as (typeof rain)[]) =>
+      calmFor(currentDay(daysOf(screen({ matches }), at(now))), true);
+
+    test("all clear is said on the day itself, with nothing matched on it", () => {
+      const today = calm("2026-09-16T06:30:00Z");
+      assert.equal(today.headline, "All clear for the rest of today");
+      assert.equal(today.tone, "ok");
+    });
+
+    test("a live conflict takes all clear away", () => {
+      const today = calm("2026-09-16T06:30:00Z", [rain]);
+      assert.equal(today.headline, "I have matched something on 1 stop");
+      assert.equal(today.tone, "idle");
+      assert.doesNotMatch(today.note, /hold/);
+    });
+
+    test("a day still to come, or behind, is not called clear", () => {
+      const before = calm("2026-09-10T06:30:00Z");
+      assert.equal(before.headline, "Nothing changes this day yet");
+      const after = calm("2026-10-01T06:30:00Z");
+      assert.equal(after.headline, "This trip is behind you");
+    });
+
+    test("nor is a day nothing has been checked on, or a trip with no stops", () => {
+      const [day] = daysOf(screen(), at("2026-09-16T06:30:00Z"));
+      assert.equal(calmFor(day, false).headline, "Nothing changes today yet");
+      assert.equal(calmFor(undefined, true).headline, "This trip has no stops");
+    });
+  });
+
+  test("a trip is over when its last day with stops is", () => {
+    const trip = {
+      startsAt: "2026-09-16T00:00:00Z",
+      endsAt: "2026-09-17T09:00:00Z",
+    };
+    const over = (now: string) =>
+      isOver(currentDay(daysOf(screen(), at(now))), trip, at(now));
+    // The last stop is done, and its day is not.
+    assert.equal(over("2026-09-17T12:00:00Z"), false);
+    assert.equal(over("2026-09-18T12:00:00Z"), true);
+    assert.equal(isOver(undefined, trip, at("2026-09-18T12:00:00Z")), true);
+  });
+
+  test("a first briefing is promised only to a watched trip still to finish", () => {
+    const promise = /arrives at 07:30/;
+    assert.match(noBriefing({ over: false, watched: true }).greeting, promise);
+    for (const state of [
+      { over: true, watched: true },
+      { over: true, watched: false },
+      { over: false, watched: false },
+    ]) {
+      assert.doesNotMatch(noBriefing(state).greeting, promise);
+      assert.doesNotMatch(noBriefing(state).note ?? "", /07:30/);
+    }
   });
 
   test("an open-ended match has no end time", () => {
