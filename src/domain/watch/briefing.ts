@@ -142,17 +142,25 @@ export type Message = {
   subject: string;
   html: string;
   text: string;
+  /**
+   * Names this message, not this attempt: a retry sends the same key, and the
+   * provider delivers a key once. So nothing else in the message may change
+   * between attempts either.
+   */
+  key: string;
+  /** The page where these emails are switched off. */
+  unsubscribe: string;
 };
 
 export type Delivery =
   | { sent: true; id: string }
-  | { sent: false; error: string };
+  /** `retry` is whether the same message could still get through later. */
+  | { sent: false; error: string; retry: boolean };
 
 /**
  * The second port. `src/infra/resend.ts` is the only implementation, and it
- * reports a refusal rather than throwing: a provider that is down must cost the
- * traveller their email, never their briefing — the in-app one is already
- * written by the time this is called.
+ * reports a refusal rather than throwing, because what to do about one depends
+ * on `retry` and is the use case's to decide.
  */
 export type Mailer = (message: Message) => Promise<Delivery>;
 

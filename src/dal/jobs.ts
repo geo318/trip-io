@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { db } from "./client.ts";
+import { db, type Queryable } from "./client.ts";
 
 // The queue, as a table. No Redis: at this size a Postgres row plus
 // `SKIP LOCKED` is the whole of it, and it inherits transactions, backups and
@@ -32,8 +32,9 @@ export async function enqueue(
   kind: string,
   payload: unknown,
   runAfter?: Date,
+  conn: Queryable = db,
 ): Promise<string> {
-  const rows = await db.execute(sql`
+  const rows = await conn.execute(sql`
     INSERT INTO job (kind, payload, run_after)
     VALUES (${kind}, ${JSON.stringify(payload)}::jsonb,
             ${runAfter ? runAfter.toISOString() : sql`now()`})

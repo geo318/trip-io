@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { claim, complete, fail, type Job, MAX_ATTEMPTS } from "../dal/jobs.ts";
-import { BRIEFING_JOB, writeBriefing } from "./briefing.ts";
+import {
+  BRIEFING_EMAIL_JOB,
+  BRIEFING_JOB,
+  sendBriefingEmail,
+  writeBriefing,
+} from "./briefing.ts";
 import { deliverInterrupt, INTERRUPT_JOB } from "./interrupt.ts";
 import { judgeMatch } from "./judge.ts";
 import { JUDGE_JOB } from "./match.ts";
@@ -70,6 +75,15 @@ export const handlers: Record<string, Handler> = {
     return writeBriefing(tripId, date, {
       lastChance: job.attempts >= MAX_ATTEMPTS,
     });
+  },
+
+  // Posted with the briefing it sends, when the traveller asked for email.
+  [BRIEFING_EMAIL_JOB]: async (payload) => {
+    const { briefingId } = payload as { briefingId?: string };
+    if (typeof briefingId !== "string") {
+      throw new Error("briefing-email job has no briefingId");
+    }
+    return sendBriefingEmail(briefingId);
   },
 
   // Posted by the road-notice sense loop, one per new notice from the Roads

@@ -7,6 +7,7 @@ import type {
 import type { EventKind, Severity } from "../domain/watch/event.ts";
 import type { BriefingOffer } from "../domain/watch/interrupt.ts";
 import type { Verdict } from "../domain/watch/judge.ts";
+import type { Contact } from "../domain/watch/settings.ts";
 import { db, type Queryable } from "./client.ts";
 import { stillAffects } from "./matches.ts";
 import { passHeld } from "./passes.ts";
@@ -230,14 +231,19 @@ export async function saveBriefing(
   return { id };
 }
 
-/** What the send did, kept either way (src/dal/schema/watch.ts). */
+/**
+ * What the send did, kept either way (src/dal/schema/watch.ts). A failure never
+ * clears a send that worked: the stamp is what stops a second copy.
+ */
 export async function recordEmail(
   briefingId: string,
+  to: string,
   result: { sent: boolean; error?: string },
 ): Promise<void> {
   await db.execute(sql`
     UPDATE briefing SET
-      email_sent_at = ${result.sent ? sql`now()` : sql`NULL`},
+      email_to = ${to},
+      email_sent_at = ${result.sent ? sql`now()` : sql`email_sent_at`},
       email_error = ${result.error ?? null}
     WHERE id = ${briefingId}
   `);
@@ -339,21 +345,24 @@ export async function openRate(sinceDays: number): Promise<OpenRate> {
 }
 
 /**
- * Who the briefing goes to. An anonymous trip has no address to send to: it
- * gets the in-app briefing and no email, which is the correct behaviour and not
- * a failure to report.
- *
- * "No address" is not the same as a null `email`. Better Auth's anonymous
- * plugin gives every guest a generated placeholder (`<id>@anonymous.…`) because
- * the column is NOT NULL, so a guest has to be recognised by `is_anonymous` —
- * otherwise every guest's briefing is posted to a mailbox that does not exist,
- * at a cost to the sending domain's reputation.
+ * Who owns the trip and how its watch may reach them. Whether that makes them
+ * someone to email is the domain's to say (`emailRecipient`).
  */
-export async function recipientFor(tripId: string): Promise<string | null> {
+export async function contactFor(tripId: string): Promise<Contact | null> {
   const rows = await db.execute(sql`
-    SELECT u.email FROM trip t
+    SELECT u.email, u.email_verified, u.is_anonymous,
+           w.channels::text[] AS channels
+    FROM trip t
     JOIN "user" u ON u.id = t.user_id
-    WHERE t.id = ${tripId} AND u.is_anonymous IS NOT TRUE
+    JOIN trip_watch w ON w.trip_id = t.id
+    WHERE t.id = ${tripId}
   `);
-  return (rows.rows[0]?.email as string | undefined) ?? null;
+  const r = rows.rows[0];
+  if (!r) return null;
+  return {
+    email: r.email as string,
+    emailVerified: r.email_verified === true,
+    isAnonymous: r.is_anonymous === true,
+    channels: r.channels as string[],
+  };
 }

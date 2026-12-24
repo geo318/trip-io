@@ -2,10 +2,10 @@ import {
   briefingBundle,
   briefingOn,
   byId,
+  contactFor,
   latestBriefing,
   liveTripDays,
   markOpened,
-  recipientFor,
   recordEmail,
   type StoredBriefing,
   saveBriefing,
@@ -18,6 +18,7 @@ import { enqueue } from "../dal/jobs.ts";
 import { placeNames } from "../dal/places.ts";
 import { loadTrip } from "../dal/trips.ts";
 import { withTransaction } from "../dal/tx.ts";
+import { DUE_SECOND, DUE_THIRD } from "../domain/queue.ts";
 import { dayKey } from "../domain/trip/document.ts";
 import {
   type Briefer,
@@ -40,6 +41,7 @@ import {
 } from "../domain/watch/briefing.ts";
 import { recentlyChecked } from "../domain/watch/checks.ts";
 import { briefingOffers } from "../domain/watch/interrupt.ts";
+import { type Contact, emailRecipient } from "../domain/watch/settings.ts";
 import { SOURCE as WEATHER_SOURCE } from "../domain/watch/weather.ts";
 import { renderBriefingEmail } from "../infra/briefing-email.ts";
 import { withModelRefs } from "../infra/model-refs.ts";
@@ -47,7 +49,7 @@ import { briefWithOpenAI } from "../infra/openai-briefing.ts";
 import { emailConfigured, sendWithResend } from "../infra/resend.ts";
 
 // Stage 6, in the order it happens: find the mornings, gather what there is to
-// say, write it once, store it, send it.
+// say, write it once, store it, and send it by email to those who asked.
 //
 // The split between `scheduleBriefings` and `writeBriefing` is the cron rule
 // from docs/implementation-plan.md §5, not a style choice. The 03:30 handler
@@ -57,6 +59,9 @@ import { emailConfigured, sendWithResend } from "../infra/resend.ts";
 // live — and where a model outage at 03:30 costs the prose rather than a day.
 
 export const BRIEFING_JOB = "briefing";
+
+/** One briefing's email. Its own job, so a failed send is retried by itself. */
+export const BRIEFING_EMAIL_JOB = "briefing-email";
 
 /** Tbilisi's 07:30 is 03:30 UTC, which is when this is meant to run. */
 export const BRIEFING_HOUR_TBILISI = "07:30";
@@ -83,7 +88,8 @@ export async function scheduleBriefings(
   const trips = await liveTripDays(date);
 
   for (const trip of trips) {
-    await enqueue(BRIEFING_JOB, { tripId: trip.tripId, date });
+    // Ahead of whatever the night left unread: this one is for 07:30.
+    await enqueue(BRIEFING_JOB, { tripId: trip.tripId, date }, DUE_THIRD);
   }
 
   return {
@@ -96,10 +102,7 @@ export async function scheduleBriefings(
 
 export type BriefingDeps = {
   brief?: Briefer;
-  mail?: Mailer;
   now?: () => Date;
-  /** The origin every link in the email points at. */
-  appUrl?: string;
   /**
    * Set by the drain on a job's final attempt. A composer that cannot be
    * reached is worth retrying — a 503 from the provider is usually a minute
@@ -122,8 +125,8 @@ export type WriteOutcome =
       /** Items that did not fit this briefing and wait for tomorrow. */
       overflow: number;
       rejections: BriefingRejection[];
-      email: "sent" | "skipped" | "failed";
-      emailError?: string;
+      /** Whether an email was queued: only to a traveller who asked for one. */
+      email: "queued" | "skipped";
     }
   | {
       ok: false;
@@ -133,12 +136,13 @@ export type WriteOutcome =
     };
 
 /**
- * One trip-day's briefing, written and delivered. The job handler.
+ * One trip-day's briefing, written and stored. The job handler.
  *
- * The order matters and is chosen for its failure mode. Compose, then store —
- * the store is the claim, and a second run that loses the race stops without
- * sending. Then email, which is allowed to fail: the traveller already has the
- * briefing in the app by the time it is attempted.
+ * Storing it is delivering it: the briefing is in the app from then on. The
+ * store is also the claim, so a second run that loses the race stops there. The
+ * email is posted in the same transaction as a job of its own
+ * (`sendBriefingEmail`): this job cannot be retried once the briefing exists,
+ * so a send made here and lost would be lost for good.
  */
 export async function writeBriefing(
   tripId: string,
@@ -219,7 +223,7 @@ export async function writeBriefing(
           detail: (error as Error).message.slice(0, 500),
         },
       ];
-      return finish(input, briefing, rejections, taken, overflow, deps);
+      return finish(input, briefing, rejections, taken, overflow);
     }
 
     const read = readDraft(raw, input);
@@ -227,13 +231,13 @@ export async function writeBriefing(
     if (!read.ok) rejections = read.rejections;
   }
 
-  return finish(input, briefing, rejections, taken, overflow, deps);
+  return finish(input, briefing, rejections, taken, overflow);
 }
 
 /**
- * Store, then deliver, then report. Shared by the three ways a briefing gets
+ * Store, queue the email, report. Shared by the three ways a briefing gets
  * written — composed, refused into the fallback, or written without a model at
- * all — because the claim and the send must not differ between them.
+ * all — because the claim must not differ between them.
  */
 async function finish(
   input: ComposeInput,
@@ -241,7 +245,6 @@ async function finish(
   rejections: BriefingRejection[],
   taken: readonly BriefingItem[],
   overflow: readonly unknown[],
-  deps: BriefingDeps,
 ): Promise<WriteOutcome> {
   const { tripId } = input;
   const date = input.day.date;
@@ -253,9 +256,9 @@ async function finish(
     ? new Map(Object.entries((await loadTrip(tripId))?.doc.nodes ?? {}))
     : new Map();
 
-  const emailTo = await recipientFor(tripId);
-  const saved = await withTransaction((tx) =>
-    saveBriefing(tx, {
+  const emailTo = emailRecipient(await contactFor(tripId));
+  const saved = await withTransaction(async (tx) => {
+    const row = await saveBriefing(tx, {
       tripId,
       date,
       dayIndex: input.day.index,
@@ -271,14 +274,16 @@ async function finish(
         clocks,
         now: input.now,
       }),
-    }),
-  );
+    });
+    if (row && emailTo) {
+      await enqueue(BRIEFING_EMAIL_JOB, { briefingId: row.id }, DUE_SECOND, tx);
+    }
+    return row;
+  });
 
   if (!saved) {
     return { ok: false, tripId, date, reason: "already-written" };
   }
-
-  const email = await deliver(saved.id, briefing, emailTo, deps);
 
   return {
     ok: true,
@@ -289,45 +294,77 @@ async function finish(
     items: taken.length,
     overflow: overflow.length,
     rejections,
-    ...email,
+    email: emailTo ? "queued" : "skipped",
   };
 }
 
-async function deliver(
+export type EmailDeps = {
+  mail?: Mailer;
+  /** The origin every link in the email points at. */
+  appUrl?: string;
+  load?: (
+    briefingId: string,
+  ) => Promise<Pick<
+    StoredBriefing,
+    "tripId" | "document" | "emailSentAt"
+  > | null>;
+  contact?: (tripId: string) => Promise<Contact | null>;
+  record?: typeof recordEmail;
+};
+
+export type EmailOutcome =
+  | { email: "sent" }
+  | { email: "skipped"; reason: "gone" | "already-sent" | "not-wanted" }
+  | { email: "failed"; error: string };
+
+/**
+ * The email job. Throws when the provider may yet take the message, so the
+ * queue's backoff tries again; every attempt sends the same key, so one that got
+ * through without our hearing of it is not delivered twice.
+ *
+ * A message the provider will never take, or an environment with no key, is
+ * recorded and not retried. Whatever happened is in `briefing.email_error`.
+ */
+export async function sendBriefingEmail(
   briefingId: string,
-  briefing: Briefing,
-  emailTo: string | null,
-  deps: BriefingDeps,
-): Promise<{ email: "sent" | "skipped" | "failed"; emailError?: string }> {
-  // An anonymous trip has no address (`recipientFor` does not count a guest's
-  // placeholder as one). That is the designed behaviour — the trip is watched
-  // and briefed in the app — not a failure, so nothing is recorded against it.
-  if (!emailTo) return { email: "skipped" };
+  deps: EmailDeps = {},
+): Promise<EmailOutcome> {
+  const record = deps.record ?? recordEmail;
+  const briefing = await (deps.load ?? byId)(briefingId);
+  if (!briefing) return { email: "skipped", reason: "gone" };
+  if (briefing.emailSentAt) return { email: "skipped", reason: "already-sent" };
+
+  // Asked again and not only when the briefing was written: a retry can come
+  // half an hour later, after the traveller has switched email off.
+  const { tripId } = briefing;
+  const to = emailRecipient(await (deps.contact ?? contactFor)(tripId));
+  if (!to) return { email: "skipped", reason: "not-wanted" };
 
   const appUrl = (deps.appUrl ?? process.env.APP_URL ?? "").replace(/\/$/, "");
   if (!appUrl || (!deps.mail && !emailConfigured())) {
     const error = !appUrl
       ? "APP_URL is not set"
       : "RESEND_API_KEY or BRIEFING_FROM is not set";
-    await recordEmail(briefingId, { sent: false, error });
-    return { email: "failed", emailError: error };
+    await record(briefingId, to, { sent: false, error });
+    return { email: "failed", error };
   }
 
-  const message = renderBriefingEmail(briefing, {
-    briefing: `${appUrl}/trips/${briefing.tripId}/briefing`,
-    settings: `${appUrl}/trips/${briefing.tripId}/watch`,
-    pixel: `${appUrl}/api/briefings/${briefingId}/opened.gif`,
-  });
-
+  const settings = `${appUrl}/trips/${tripId}/watch`;
   const result = await (deps.mail ?? sendWithResend)({
-    to: emailTo,
-    ...message,
+    to,
+    ...renderBriefingEmail(briefing.document, {
+      briefing: `${appUrl}/trips/${tripId}/briefing`,
+      settings,
+      pixel: `${appUrl}/api/briefings/${briefingId}/opened.gif`,
+    }),
+    key: `briefing/${briefingId}`,
+    unsubscribe: settings,
   });
 
-  await recordEmail(briefingId, result);
-  return result.sent
-    ? { email: "sent" }
-    : { email: "failed", emailError: result.error };
+  await record(briefingId, to, result);
+  if (result.sent) return { email: "sent" };
+  if (result.retry) throw new Error(`briefing email: ${result.error}`);
+  return { email: "failed", error: result.error };
 }
 
 /**
