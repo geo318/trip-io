@@ -362,12 +362,15 @@ function AddStop({
   const [q, setQ] = useState(initialQuery);
   const [hits, setHits] = useState<Hit[]>([]);
   const [searching, setSearching] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [picked, setPicked] = useState<Hit | null>(null);
   const [time, setTime] = useState("12:00");
   const [minutes, setMinutes] = useState("60");
   // A drive to add with the stop, when it is too far from the last to walk to.
   const [drive, setDrive] = useState<Drive | null>(null);
   const last = lastOf(stops);
+  /** As text, so reading the page again does not ask the same search again. */
+  const from = near ? `${near[0]},${near[1]}` : undefined;
 
   // Where the stop goes and for how long, as a first guess for the traveller to
   // change: after the last stop with the way there allowed for, for as long as
@@ -388,24 +391,37 @@ function AddStop({
   };
 
   useEffect(() => {
+    setFailed(false);
     if (q.trim().length < 2) {
       setHits([]);
+      setSearching(false);
       return;
     }
+    // One search at a time: a new letter drops the answer to the last.
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setSearching(true);
-      const res = await apiClient.api.places.$get({
-        query: {
-          q,
-          near: near ? `${near[0]},${near[1]}` : undefined,
-          limit: "8",
-        },
-      });
-      setSearching(false);
-      if (res.ok) setHits((await res.json()).places as Hit[]);
+      try {
+        const res = await apiClient.api.places.$get(
+          { query: { q, near: from, limit: "8" } },
+          { init: { signal: controller.signal } },
+        );
+        if (!res.ok) throw new Error(String(res.status));
+        const body = await res.json();
+        if (!controller.signal.aborted) setHits(body.places as Hit[]);
+      } catch {
+        if (controller.signal.aborted) return;
+        setHits([]);
+        setFailed(true);
+      } finally {
+        if (!controller.signal.aborted) setSearching(false);
+      }
     }, 250);
-    return () => clearTimeout(timer);
-  }, [q, near]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [q, from]);
 
   const kind = picked?.group === "food" ? "meal" : "visit";
 
@@ -517,6 +533,10 @@ function AddStop({
                 </div>
               ))}
             </div>
+          ) : failed ? (
+            <p className="text-small text-alert">
+              I couldn’t search just now. Try that again in a moment.
+            </p>
           ) : q.trim().length >= 2 && !searching ? (
             <p className="text-small text-ink-faint">Nothing by that name.</p>
           ) : null}
