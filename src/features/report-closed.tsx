@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { apiClient } from "@/lib/hono-client";
 import { Eyebrow } from "@/ui/text";
+import { attempt, UNREACHED } from "./attempt";
 
 // "This place is shut" — detector #5's only input. One tap, no free text. A
 // curator's report goes live at once; a traveller's waits for a second
@@ -13,14 +14,15 @@ type Answer =
   | { kind: "published" }
   | { kind: "waiting" }
   | { kind: "again" }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string }
+  // It never arrived: the message says to try again, so the button stays.
+  | { kind: "failed"; message: string };
 
-const SAYS: Record<Answer["kind"], string> = {
+const SAYS = {
   published: "Thank you. I'm checking the trips that include it.",
   waiting:
     "Thank you. I'll tell other trips once a second traveller says the same.",
   again: "You've already told me about this one.",
-  error: "",
 };
 
 export function ReportClosed({
@@ -42,10 +44,14 @@ export function ReportClosed({
 
   const send = () =>
     start(async () => {
-      const res = await apiClient.api.places[":id"].closed.$post({
-        param: { id: placeId },
-        json: { date },
-      });
+      setAnswer(null);
+      const res = await attempt(() =>
+        apiClient.api.places[":id"].closed.$post({
+          param: { id: placeId },
+          json: { date },
+        }),
+      );
+      if (!res) return setAnswer({ kind: "failed", message: UNREACHED });
       if ((res.status as number) === 401) {
         router.push(
           `/sign-in?next=${encodeURIComponent(window.location.pathname)}`,
@@ -69,7 +75,7 @@ export function ReportClosed({
         });
       } else {
         setAnswer({
-          kind: "error",
+          kind: "failed",
           message: "I couldn't send that. Try again.",
         });
       }
@@ -80,9 +86,10 @@ export function ReportClosed({
       <Eyebrow>Is it shut?</Eyebrow>
       {answer ? (
         <output className="block text-small text-ink-muted">
-          {answer.kind === "error" ? answer.message : SAYS[answer.kind]}
+          {"message" in answer ? answer.message : SAYS[answer.kind]}
         </output>
-      ) : (
+      ) : null}
+      {!answer || answer.kind === "failed" ? (
         <button
           type="button"
           onClick={send}
@@ -91,7 +98,7 @@ export function ReportClosed({
         >
           Report {name} closed {dateLabel}
         </button>
-      )}
+      ) : null}
     </div>
   );
 }
