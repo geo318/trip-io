@@ -53,7 +53,8 @@ export async function listUsers(): Promise<{ rows: UserRow[]; total: number }> {
       ),
       pass AS (
         SELECT user_id, count(*)::int AS n,
-               COALESCE(sum(amount_cents), 0)::int AS cents
+               COALESCE(sum(amount_cents)
+                 FILTER (WHERE provider IS DISTINCT FROM 'demo'), 0)::int AS cents
         FROM watch_pass WHERE user_id IS NOT NULL GROUP BY user_id
       ),
       sv AS (SELECT user_id, count(*)::int AS n FROM saved_place GROUP BY user_id),
@@ -211,7 +212,9 @@ export async function listTrips(
              (SELECT count(*)::int FROM trip_node n WHERE n.trip_id = t.id) AS stops,
              (SELECT count(*)::int FROM trip_patch p
                WHERE p.trip_id = t.id AND p.author = 'user') AS edits,
-             wp.kind AS pass_kind, wp.amount_cents, wp.currency,
+             wp.kind AS pass_kind, wp.currency,
+             CASE WHEN wp.provider = 'demo' THEN 0 ELSE wp.amount_cents END
+               AS amount_cents,
              (w.muted_at IS NOT NULL) AS muted,
              (SELECT count(*)::int FROM intervention i WHERE i.trip_id = t.id) AS alerts,
              (SELECT count(*)::int FROM intervention i
