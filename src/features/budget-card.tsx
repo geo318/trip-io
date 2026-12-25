@@ -46,10 +46,23 @@ export function BudgetCard({ view }: { view: BudgetView }) {
           </div>
         ))}
       </dl>
-      <p className="text-mini text-ink-faint">
-        Estimated from usual prices in Georgia, not quotes. For everyone,
-        flights not included.
-      </p>
+      {view.stays.length === 0 ? null : (
+        <dl className="flex flex-col gap-1.5 border-t border-track pt-3">
+          {view.stays.map((stay, i) => (
+            <div
+              // The same place can be stayed at twice.
+              key={`${i}-${stay.label}`}
+              className="flex items-start gap-3 text-small"
+            >
+              <dt className="min-w-0 flex-1 text-ink-muted">{stay.label}</dt>
+              <dd>
+                <Num className="font-semibold">{stay.value}</Num>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <p className="text-mini text-ink-faint">{view.basis}</p>
     </Card>
   );
 }

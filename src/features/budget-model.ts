@@ -1,3 +1,4 @@
+import { plural } from "../domain/plural.ts";
 import {
   type CostPart,
   costParts,
@@ -33,15 +34,56 @@ export type BudgetView = {
   /** 0 to 1, of the budget; null when there is no budget to be a share of. */
   used: number | null;
   parts: { label: string; value: string; detail?: string }[];
+  /** What each stay asks on the trip's dates, where somebody sells it. */
+  stays: { label: string; value: string }[];
+  /** What the figures rest on, in small print. */
+  basis: string;
 };
 
-export function budgetView(e: Estimate): BudgetView {
+/** A stay's own price, as the card lists it. */
+export type StayPrice = {
+  name: string;
+  nights: number;
+  eur: number;
+  /** From the price provider's test account. */
+  test?: boolean;
+};
+
+const FOR_EVERYONE = "For everyone, flights not included.";
+
+function basisOf({ nights }: Estimate, stays: readonly StayPrice[]): string {
+  if (stays.some((s) => s.test)) {
+    return `Hotel prices are test prices, not real ones. The rest is estimated from usual prices in Georgia. ${FOR_EVERYONE}`;
+  }
+  if (nights.quoted === 0) {
+    return `Estimated from usual prices in Georgia, not quotes. ${FOR_EVERYONE}`;
+  }
+  return `Hotel prices are the cheapest found online for your dates, and change. The rest is estimated from usual prices in Georgia. ${FOR_EVERYONE}`;
+}
+
+export function budgetView(
+  e: Estimate,
+  prices: readonly StayPrice[] = [],
+): BudgetView {
   const { budgetEur: budget, total } = e;
   const parts = costParts.map((part) => ({
     label: PART[part],
     value: euros(e.parts[part]),
     ...(part === "transport" && e.ride ? { detail: RIDE[e.ride] } : {}),
+    ...(part === "beds" && e.nights.quoted > 0
+      ? {
+          detail:
+            e.nights.quoted === e.nights.paid
+              ? "At the prices below"
+              : `${e.nights.quoted} of ${plural(e.nights.paid, "night")} at the prices below, the rest estimated`,
+        }
+      : {}),
   }));
+  const stays = prices.map((s) => ({
+    label: `${s.name}, ${plural(s.nights, "night")}`,
+    value: euros(s.eur),
+  }));
+  const basis = basisOf(e, prices);
   if (budget === null) {
     return {
       figure: `≈ ${euros(total)}`,
@@ -50,13 +92,15 @@ export function budgetView(e: Estimate): BudgetView {
       tone: "ok",
       used: null,
       parts,
+      stays,
+      basis,
     };
   }
   const note =
     e.standing === "within"
       ? `Leaves about ${euros(budget - total)} spare.`
       : e.standing === "tight"
-        ? `About ${euros(total - budget)} over at usual prices. In hostels and simple eateries, by marshrutka, it comes to about ${euros(e.least)}.`
+        ? `About ${euros(total - budget)} over. In hostels and simple eateries, by marshrutka, it comes to about ${euros(e.least)}.`
         : `More than the budget covers: even in hostels and simple eateries it comes to about ${euros(e.least)}.`;
   return {
     figure: `${euros(total)} / ${Math.round(budget).toLocaleString("en-GB")}`,
@@ -70,5 +114,7 @@ export function budgetView(e: Estimate): BudgetView {
           : "alert",
     used: Math.min(1, total / budget),
     parts,
+    stays,
+    basis,
   };
 }

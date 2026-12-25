@@ -11,6 +11,7 @@ import { askLimits, buildLimits, withinLimits } from "@/bll/limits.ts";
 import { GOOGLE_CONTENT_TTL_S } from "@/bll/place-enrichment.ts";
 import { type RatingDeps, ratedInArea, ratingDefaults } from "@/bll/ratings.ts";
 import { searchSights, sightNamed, takeSight } from "@/bll/sight-search.ts";
+import { stayQuotes } from "@/bll/stay-rates.ts";
 import { suggestForStop } from "@/bll/suggestions.ts";
 import { submitSurvey } from "@/bll/survey.ts";
 import {
@@ -68,6 +69,7 @@ import { mapboxDirections } from "@/infra/mapbox-directions.ts";
 import { upstashRatings } from "@/infra/upstash.ts";
 import { env } from "@/lib/env.ts";
 import { requireSession, type SessionEnv } from "../auth.ts";
+import { stayRates } from "../stay-rates.ts";
 import { routeLimits } from "./route.ts";
 
 // The trip document over HTTP. The work is done in src/bll/*; these handlers do
@@ -360,7 +362,13 @@ export const trips = new Hono<SessionEnv>()
       if (requestId) {
         const outcome = await buildTripOnce(requestId, wanted, userId, {
           generate: (w, u, options) =>
-            generateTrip(w, u, { ...options, roads, routeLimits, ratings }),
+            generateTrip(w, u, {
+              ...options,
+              roads,
+              routeLimits,
+              ratings,
+              stayRates,
+            }),
         });
         if (outcome.kind === "existing") {
           return c.json({ id: outcome.tripId }, 200);
@@ -377,6 +385,7 @@ export const trips = new Hono<SessionEnv>()
           roads,
           routeLimits,
           ratings,
+          stayRates,
         });
       }
 
@@ -753,7 +762,10 @@ export const trips = new Hono<SessionEnv>()
       if (!(await withinLimits(askLimits(c.get("userId")), new Date()))) {
         return c.json({ error: "rate-limited" as const }, 429);
       }
-      const result = await askAboutTrip(id, c.req.valid("json").question);
+      const result = await askAboutTrip(id, c.req.valid("json").question, {
+        quotes: (doc, places) =>
+          stayQuotes(doc, places, c.get("userId"), stayRates),
+      });
       if (result.ok) {
         return c.json({ answer: result.answer, grounded: result.grounded });
       }

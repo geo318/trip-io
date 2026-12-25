@@ -233,6 +233,7 @@ const run = (
     compose?: Composer;
     seen?: Set<string>;
     candidates?: Candidate[];
+    asked?: ReadonlyMap<string, number>;
   } = {},
 ) =>
   generate(
@@ -291,6 +292,45 @@ describe("the budget", () => {
       new Set([first, second].map((s) => s.plan.days[0].stops[0].placeId)),
       new Set([eatery.id, other.id]),
     );
+  });
+
+  test("a dear hotel is not given up for one nobody has asked", () => {
+    const next = place("Hotel next door", "hotel", 2);
+    const all = [...town, next];
+    const places = new Map(all.map((p) => [p.id, p]));
+    const plan: Plan = { days: [day(1)] };
+    const beds = (asked: [string, number][]) =>
+      savings(plan, all, places, 2, new Set(), new Map(asked)).map(
+        (s) => s.plan.days[0].stayId,
+      );
+    // Hotels usually cost 60, but that is a guess: a guesthouse is cheaper.
+    assert.deepEqual(beds([[hotel.id, 90]]), [guesthouse.id]);
+    // Once it has said what it asks, it is.
+    assert.ok(
+      savings(
+        plan,
+        [hotel, next],
+        places,
+        2,
+        new Set(),
+        new Map([
+          [hotel.id, 90],
+          [next.id, 70],
+        ]),
+      ).some((s) => s.plan.days[0].stayId === next.id),
+    );
+  });
+
+  test("a plan is fitted to the budget by what hotels ask", async () => {
+    const usual = await run({ budgetEur: 700 });
+    assert.ok(usual.ok);
+    const result = await run(
+      { budgetEur: 700 },
+      { asked: new Map([[hotel.id, 600]]) },
+    );
+    assert.ok(result.ok);
+    assert.equal(result.cost.standing, "within");
+    assert.ok(result.plan.days.every((d) => d.stayId === guesthouse.id));
   });
 
   test("a cheaper bed slept in on one night will do for the others", () => {

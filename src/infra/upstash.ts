@@ -3,6 +3,7 @@ import type {
   KeptContent,
 } from "../domain/catalogue/enrichment.ts";
 import type { KeptRatings, RatedOutcome } from "../domain/catalogue/ratings.ts";
+import type { KeptRates } from "../domain/trip/stay-rates.ts";
 
 // Redis over Upstash's REST API, behind the domain's KeptContent port. HTTP and
 // not a TCP client: a serverless function that opens a socket per invocation
@@ -139,6 +140,43 @@ export function upstashRatings(
         "EX",
         Math.max(1, Math.floor(ttlSeconds)),
       ]);
+    },
+  };
+}
+
+/** 1: euros for a stay, or null when there was no room. Bumped like VERSION above. */
+const RATES_VERSION = 1;
+
+/** What hotels ask for a stay, behind the domain's KeptRates port. */
+export function upstashRates(
+  options: RedisOptions & { provider: string },
+): KeptRates {
+  const { provider } = options;
+  const command = redis(options);
+  const keyFor = (key: string) =>
+    `stay-rates:v${RATES_VERSION}:${provider}:${key}`;
+
+  return {
+    async get(keys) {
+      if (keys.length === 0) return new Map();
+      const raw = await command(["MGET", ...keys.map(keyFor)]);
+      const kept = new Map<string, number | null>();
+      if (!Array.isArray(raw)) return kept;
+      keys.forEach((key, i) => {
+        if (raw[i] === "none") kept.set(key, null);
+        const eur = Number(raw[i]);
+        if (raw[i] !== null && eur > 0) kept.set(key, eur);
+      });
+      return kept;
+    },
+
+    async set(prices, ttlSeconds) {
+      const ttl = Math.max(1, Math.floor(ttlSeconds));
+      await Promise.all(
+        [...prices].map(([key, eur]) =>
+          command(["SET", keyFor(key), String(eur ?? "none"), "EX", ttl]),
+        ),
+      );
     },
   };
 }

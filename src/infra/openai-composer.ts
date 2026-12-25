@@ -97,8 +97,8 @@ Rules:
   A sight on guides and tours is one people travel for; prefer it to one with neither.
 - "seen" is a place this traveller already visits on another trip. Prefer somewhere new; go back
   only for what nothing else in the place can stand in for.
-- "eur" is a usual price in euros: a room for a night, a dinner for one adult (lunch is three
-  quarters of it), a ticket for one. No "eur" is free. "budgetEur" is for everyone and the whole
+- "eur" is a price in euros, usual for its kind or, for some hotels, what they really ask: a room
+  for a night, a dinner for one adult (lunch is three quarters of it), a ticket for one. No "eur" is free. "budgetEur" is for everyone and the whole
   trip, flights left out, and "eurPerPersonDay" is what it leaves one person for a day: beds,
   meals, tickets and getting about. Under 45, choose the cheapest beds, eateries and cafés over
   restaurants, and sights that cost nothing. From 45 to 120, guesthouses and simple hotels, a

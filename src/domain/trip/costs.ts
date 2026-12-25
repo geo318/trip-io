@@ -1,5 +1,6 @@
 import {
   dayKey,
+  type NodeEntry,
   sortedNodes,
   type TripDoc,
   type TripHeader,
@@ -138,6 +139,30 @@ export function moneyOf(
   };
 }
 
+/**
+ * How many rooms the party takes: two adults to each, and children in their
+ * parents' room, two to a room beyond that.
+ */
+export const roomsFor = ({
+  adults,
+  children,
+}: Pick<Money, "adults" | "children">) =>
+  Math.max(
+    1,
+    Math.ceil(adults / ROOM_SLEEPS),
+    Math.ceil((adults + children) / (ROOM_SLEEPS + 1)),
+  );
+
+/**
+ * What a place really asks for a night, in euros for the whole party
+ * (stay-rates.ts), or undefined when nobody has said: then it is its kind's
+ * usual price.
+ */
+export type QuotedNight = (
+  placeId: string,
+  night: string,
+) => number | undefined;
+
 export const costParts = ["beds", "food", "transport", "tickets"] as const;
 export type CostPart = (typeof costParts)[number];
 
@@ -150,6 +175,8 @@ export type Estimate = {
   /** The same plan in dorms, set menus and marshrutkas. */
   least: number;
   parts: Record<CostPart, number>;
+  /** The nights paid for, and how many of them are at a price really asked. */
+  nights: { paid: number; quoted: number };
   /** Null when nothing is driven. */
   ride: Ride | null;
   budgetEur: number | null;
@@ -175,6 +202,22 @@ const nightsOf = (doc: TripDoc) => {
   return nights;
 };
 
+/**
+ * Where each night of the trip is slept: at the latest check-in up to it,
+ * which one check-in may cover for days. No base is a night nobody planned.
+ */
+export function basesByNight(
+  doc: TripDoc,
+): { night: string; base: NodeEntry | undefined }[] {
+  const stays = sortedNodes(doc.nodes).filter(
+    ({ node }) => node.kind === "stay",
+  );
+  return nightsOf(doc).map((night) => ({
+    night,
+    base: stays.findLast(({ node }) => dayKey(node.startsAt) <= night),
+  }));
+}
+
 const tbilisiHour = (iso: string) =>
   new Date(Date.parse(iso) + 4 * 3_600_000).getUTCHours();
 
@@ -183,6 +226,7 @@ export function estimate(
   /** The category of each place the plan uses. */
   categories: ReadonlyMap<string, string>,
   money: Money = moneyOf(doc.trip),
+  quoted: QuotedNight = () => undefined,
 ): Estimate {
   const people = money.adults + money.children;
   const shares = money.adults + money.children * CHILD_SHARE;
@@ -197,20 +241,18 @@ export function estimate(
     least[part] += p.least * times;
   };
 
-  // Beds: each night is at the latest check-in up to it, which one check-in
-  // may cover for days. Children sleep in their parents' room, two to a room
-  // beyond that.
-  const rooms = Math.max(
-    1,
-    Math.ceil(money.adults / ROOM_SLEEPS),
-    Math.ceil(people / (ROOM_SLEEPS + 1)),
-  );
-  const stays = nodes.filter(({ node }) => node.kind === "stay");
-  const nights = nightsOf(doc);
-  const paid = nights.flatMap((night) => {
-    const base = stays.findLast(({ node }) => dayKey(node.startsAt) <= night);
+  // Beds, for the whole party: what the place asks where that is known, and
+  // the usual price of its kind where it is not.
+  const rooms = roomsFor(money);
+  const nights = basesByNight(doc);
+  const paid = nights.flatMap(({ night, base }) => {
     if (base?.node.meta.home) return [];
-    return [roomPrice(kindOf(base?.node.placeId ?? null))];
+    const placeId = base?.node.placeId ?? null;
+    const room = roomPrice(kindOf(placeId));
+    const asked = placeId ? quoted(placeId, night) : undefined;
+    return [
+      { usual: asked ?? room.usual * rooms, least: room.least * rooms, asked },
+    ];
   });
   // Nights at the traveller's own home are free nights already counted; which
   // night any others are is not known, so each paid night costs its share.
@@ -221,9 +263,10 @@ export function estimate(
   const paying = paid.length
     ? Math.max(0, paid.length - alsoFree) / paid.length
     : 0;
-  for (const room of paid) {
-    usual.beds += room.usual * rooms * paying;
-    least.beds += Math.min(room.least * rooms, DORM_BED_EUR * people) * paying;
+  for (const night of paid) {
+    usual.beds += night.usual * paying;
+    least.beds +=
+      Math.min(night.usual, night.least, DORM_BED_EUR * people) * paying;
   }
 
   // Food and tickets, stop by stop, then the meals nobody planned.
@@ -282,6 +325,10 @@ export function estimate(
       food: Math.round(usual.food),
       transport: Math.round(usual.transport),
       tickets: Math.round(usual.tickets),
+    },
+    nights: {
+      paid: paid.length,
+      quoted: paid.filter((n) => n.asked !== undefined).length,
     },
     ride,
     budgetEur,

@@ -25,6 +25,7 @@
     "smoke:wikimedia": "node scripts/dev/smoke-wikimedia.ts",
     "smoke:tripadvisor": "node --env-file=.env scripts/dev/smoke-tripadvisor.ts",
     "smoke:google-places": "node --env-file=.env scripts/dev/smoke-google-places.ts",
+    "smoke:hotel-prices": "node --env-file=.env scripts/dev/smoke-hotel-prices.ts",
     "smoke:telegram": "node --env-file=.env scripts/dev/smoke-telegram.ts",
     "smoke:ops": "node --env-file=.env scripts/dev/smoke-ops.ts",
     "kill:count": "node --env-file=.env scripts/dev/synthetic-count.ts",
