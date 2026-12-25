@@ -8,6 +8,13 @@ export type ExternalRow =
   | { status: "matched"; externalId: string; checkedAt: Date }
   | { status: "none"; externalId: null; checkedAt: Date };
 
+const toRow = (row: Record<string, unknown>): ExternalRow => {
+  const checkedAt = new Date(row.checked_at as string);
+  return row.status === "matched" && typeof row.external_id === "string"
+    ? { status: "matched", externalId: row.external_id, checkedAt }
+    : { status: "none", externalId: null, checkedAt };
+};
+
 export async function findExternal(
   placeId: string,
   provider: string,
@@ -17,11 +24,26 @@ export async function findExternal(
     WHERE place_id = ${placeId} AND provider = ${provider}
   `);
   const row = rows.rows[0];
-  if (!row) return null;
-  const checkedAt = new Date(row.checked_at as string);
-  return row.status === "matched" && typeof row.external_id === "string"
-    ? { status: "matched", externalId: row.external_id, checkedAt }
-    : { status: "none", externalId: null, checkedAt };
+  return row ? toRow(row) : null;
+}
+
+/** The same for many places at once, by place. One never looked for is not there. */
+export async function findExternals(
+  placeIds: readonly string[],
+  provider: string,
+): Promise<Map<string, ExternalRow>> {
+  if (placeIds.length === 0) return new Map();
+  const rows = await db.execute(sql`
+    SELECT place_id, status, external_id, checked_at FROM place_external
+    WHERE provider = ${provider}
+      AND place_id IN (${sql.join(
+        placeIds.map((id) => sql`${id}`),
+        sql`, `,
+      )})
+  `);
+  return new Map(
+    rows.rows.map((row) => [row.place_id as string, toRow(row)] as const),
+  );
 }
 
 /** Records the answer, replacing an earlier one. */
