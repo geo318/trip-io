@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+import { stayQuotes } from "@/bll/stay-rates";
 import { georgiaRoad, type RecordedRoad } from "@/data/georgia-road";
 import { georgiaMapStops, getTrip, type Trip, todayWeather } from "@/data/trip";
 import { plural } from "@/domain/plural";
 import { estimate } from "@/domain/trip/costs";
 import { dayKey } from "@/domain/trip/document";
+import { quotedNights, type StayQuote } from "@/domain/trip/stay-rates";
 import { BudgetCard } from "@/features/budget-card";
-import { budgetView } from "@/features/budget-model";
+import { type BudgetView, budgetView } from "@/features/budget-model";
 import { DayAccordion, type DayRow } from "@/features/day-accordion";
 import { DayEditor } from "@/features/day-editor";
 import { DayStrip } from "@/features/day-strip";
@@ -25,6 +28,7 @@ import {
   tripStops,
   weatherView,
 } from "@/features/trip-model";
+import { stayRates } from "@/server/stay-rates";
 import { Button, ButtonLink } from "@/ui/button";
 import { Card } from "@/ui/card";
 import { Icon } from "@/ui/icon";
@@ -46,10 +50,23 @@ const fixtureBudget = budgetView({
   total: 640,
   least: 410,
   parts: { beds: 300, food: 230, transport: 80, tickets: 30 },
+  nights: { paid: 5, quoted: 0 },
   ride: "seats",
   budgetEur: 700,
   standing: "within",
 });
+
+/** The trip's cost once hotels have said what they ask, in one of its two places. */
+async function PricedCost({
+  view,
+  as,
+}: {
+  view: Promise<BudgetView>;
+  as: "figure" | "card";
+}) {
+  const priced = await view;
+  return as === "figure" ? priced.figure : <BudgetCard view={priced} />;
+}
 
 function WholeTrip({
   trip,
@@ -182,13 +199,26 @@ export default async function FullTripPage({
     );
   }
 
-  const { screen, trip } = await loadTrip(tripId);
-  const cost = budgetView(
-    estimate(
-      screen.doc,
-      new Map(Object.values(screen.places).map((p) => [p.id, p.category])),
-    ),
-  );
+  const { screen, trip, userId } = await loadTrip(tripId);
+  const costWith = (quotes: readonly StayQuote[]) =>
+    budgetView(
+      estimate(
+        screen.doc,
+        new Map(Object.values(screen.places).map((p) => [p.id, p.category])),
+        undefined,
+        quotedNights(quotes),
+      ),
+      quotes.map((q) => ({ ...q, name: screen.places[q.placeId].name })),
+    );
+  // Hotels take seconds to answer the first time: the page shows the usual
+  // prices at once, and the real ones take their place when they are in.
+  const cost = costWith([]);
+  const priced = stayQuotes(
+    screen.doc,
+    new Map(Object.entries(screen.places)),
+    userId,
+    stayRates,
+  ).then(costWith);
   const nodes = Object.values(screen.doc.nodes);
   const driving = nodes
     .filter((n) => n.kind === "transfer")
@@ -278,7 +308,9 @@ export default async function FullTripPage({
     <WholeTrip
       trip={trip}
       stats={figures(STAT_LABELS, [
-        cost.figure,
+        <Suspense key="cost" fallback={cost.figure}>
+          <PricedCost view={priced} as="figure" />
+        </Suspense>,
         String(places),
         String(applied),
       ])}
@@ -303,7 +335,11 @@ export default async function FullTripPage({
           />
         ) : null
       }
-      budget={<BudgetCard view={cost} />}
+      budget={
+        <Suspense fallback={<BudgetCard view={cost} />}>
+          <PricedCost view={priced} as="card" />
+        </Suspense>
+      }
       days={<DayAccordion tripId={trip.id} rows={rows} />}
       actions={
         <>

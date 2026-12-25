@@ -7,6 +7,7 @@ const of = (over: Partial<Estimate>): Estimate => ({
   total: 640,
   least: 400,
   parts: { beds: 300, food: 230, transport: 80, tickets: 30 },
+  nights: { paid: 5, quoted: 0 },
   ride: null,
   budgetEur: 700,
   standing: "within",
@@ -35,5 +36,24 @@ describe("budgetView", () => {
     const view = budgetView(of({ budgetEur: null, standing: "unset" }));
     assert.equal(view.figure, "≈ €640");
     assert.equal(view.used, null);
+  });
+
+  test("a stay's own price is listed, and what is still a guess is said", () => {
+    const e = of({ nights: { paid: 5, quoted: 2 } });
+    const view = budgetView(e, [{ name: "Fabrika", nights: 2, eur: 140.4 }]);
+    assert.deepEqual(view.stays, [
+      { label: "Fabrika, 2 nights", value: "€140" },
+    ]);
+    assert.match(view.parts[0].detail ?? "", /^2 of 5 nights/);
+    assert.match(view.basis, /found online for your dates/);
+    assert.match(budgetView(of({})).basis, /not quotes/);
+  });
+
+  test("a test account's prices are never passed off as real", () => {
+    const e = of({ nights: { paid: 5, quoted: 2 } });
+    const view = budgetView(e, [
+      { name: "Fabrika", nights: 2, eur: 140, test: true },
+    ]);
+    assert.match(view.basis, /test prices, not real/);
   });
 });
