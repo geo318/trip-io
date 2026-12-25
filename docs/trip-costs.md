@@ -2,9 +2,10 @@
 
 Every plan is priced from what is in it: its beds, meals, tickets and the road between. The catalogue
 holds no prices, so each is a **usual price for that kind of place**, an estimate and never a quote.
+Beds are the exception where a hotel can be asked: see `docs/hotel-prices.md`.
 The table is `src/domain/trip/costs.ts`; change it there.
 
-The estimate is worked out again whenever a trip is read. Nothing stores it, so a swapped stop changes
+The estimate is worked out again whenever a trip is read. Nothing stores it but hotels' own prices, for a few hours, so a swapped stop changes
 it at once. What a trip needs to be priced (budget, party, own car, free nights) is in `prefs.money` on
 its header; a trip made before that is priced from its party and its written budget.
 
