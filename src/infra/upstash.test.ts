@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { EnrichOutcome } from "../domain/catalogue/enrichment.ts";
 import type { RatedOutcome } from "../domain/catalogue/ratings.ts";
-import { upstashContent, upstashRatings } from "./upstash.ts";
+import { upstashContent, upstashRates, upstashRatings } from "./upstash.ts";
 
 // MOCKED: a fake Upstash that keeps what it is sent and answers in its shape.
 
@@ -167,5 +167,35 @@ describe("upstash ratings", () => {
       JSON.stringify({ v: 2, outcome }),
     );
     assert.equal(await ratings(f).get("kutaisi:hotel"), null);
+  });
+});
+
+describe("upstash rates", () => {
+  test("a price and no room come back as they were, and an unknown stay does not", async () => {
+    const sent: unknown[][] = [];
+    const data = new Map<string, string>();
+    const kept = upstashRates({
+      url: "https://redis.example",
+      token: "tok",
+      provider: "liteapi",
+      fetch: (async (_url: string, init: RequestInit) => {
+        const args = JSON.parse(String(init.body)) as string[];
+        sent.push(args);
+        if (args[0] === "SET") data.set(args[1], args[2]);
+        return Response.json({
+          result:
+            args[0] === "MGET"
+              ? args.slice(1).map((k) => data.get(k) ?? null)
+              : "OK",
+        });
+      }) as unknown as typeof fetch,
+    });
+    const prices = new Map([
+      ["lp1:a", 180.5],
+      ["lp2:a", null],
+    ]);
+    await kept.set(prices, 600);
+    assert.deepEqual(sent[0].slice(3), ["EX", 600]);
+    assert.deepEqual(await kept.get(["lp1:a", "lp2:a", "lp3:a"]), prices);
   });
 });
