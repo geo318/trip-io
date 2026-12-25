@@ -1,5 +1,5 @@
 import { liveMatchesFor } from "../dal/matches.ts";
-import { placeCards } from "../dal/places.ts";
+import { type PlaceCard, placeCards } from "../dal/places.ts";
 import { summariseHours } from "../domain/catalogue/opening-hours.ts";
 import {
   type Asker,
@@ -7,7 +7,8 @@ import {
   askContext,
   readAnswer,
 } from "../domain/trip/ask.ts";
-import { placeIdsOf } from "../domain/trip/document.ts";
+import { placeIdsOf, type TripDoc } from "../domain/trip/document.ts";
+import type { StayQuote } from "../domain/trip/stay-rates.ts";
 import { at, kindLabel } from "../domain/watch/briefing.ts";
 import { askWithOpenAI } from "../infra/openai-ask.ts";
 import { tripView } from "./trip-document.ts";
@@ -32,7 +33,19 @@ const nowInTbilisi = (now: Date) =>
 export async function askAboutTrip(
   tripId: string,
   question: string,
-  { ask = askWithOpenAI, now = new Date() }: { ask?: Asker; now?: Date } = {},
+  {
+    ask = askWithOpenAI,
+    now = new Date(),
+    quotes = async () => [],
+  }: {
+    ask?: Asker;
+    now?: Date;
+    /** What the trip's stays really cost (stay-rates.ts), as its cost card has it. */
+    quotes?: (
+      doc: TripDoc,
+      places: ReadonlyMap<string, PlaceCard>,
+    ) => Promise<StayQuote[]>;
+  } = {},
 ): Promise<AskResult> {
   const view = await tripView(tripId);
   if (!view) return { ok: false, reason: "not-found" };
@@ -58,6 +71,7 @@ export async function askAboutTrip(
       nodeId: m.nodeId,
       what: `${kindLabel(m.kind)} ${m.kind.split(".")[1] ?? ""} from ${at(m.validFrom)}`,
     })),
+    await quotes(view.doc, cards),
   );
 
   try {

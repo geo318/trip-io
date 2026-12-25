@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { plural } from "../plural.ts";
 import { estimate } from "./costs.ts";
 import { dayKey, sortedNodes, type TripDoc } from "./document.ts";
+import { quotedNights, type StayQuote } from "./stay-rates.ts";
 
 // "Ask about your trip." The traveller's question is answered from the trip
 // itself — the stops, the places, what the watch has matched — and nothing
@@ -46,14 +48,23 @@ export function askContext(
   doc: TripDoc,
   places: ReadonlyMap<string, AskPlace>,
   matches: readonly AskMatch[],
+  quotes: readonly StayQuote[] = [],
 ): string {
+  // A test account's prices are nothing to tell a traveller.
+  const real = quotes.filter((q) => !q.test);
   const cost = estimate(
     doc,
     new Map([...places].map(([id, p]) => [id, p.category])),
+    undefined,
+    quotedNights(real),
   );
   const lines = [
     `Trip: ${doc.trip.title}, pace ${doc.trip.pace}, budget ${doc.trip.budget || "not set"}.`,
     `Estimated cost at usual prices, not quotes, for everyone, flights left out: €${cost.total} (places to stay €${cost.parts.beds}, food €${cost.parts.food}, getting around €${cost.parts.transport}, tickets €${cost.parts.tickets}).`,
+    ...real.map(
+      (q) =>
+        `Hotel price found online for these dates, for everyone, and part of that estimate: ${places.get(q.placeId)?.name ?? "a stay"}, ${plural(q.nights, "night")} from ${q.checkIn}, €${Math.round(q.eur)}.`,
+    ),
   ];
   let day = "";
   for (const { id, node } of sortedNodes(doc.nodes)) {
