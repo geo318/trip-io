@@ -204,6 +204,13 @@
       "when": 1798147252146,
       "tag": "0028_rejected_places_leave_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798196641386,
+      "tag": "0029_partner_clicks",
+      "breakpoints": true
     }
   ]
 }
