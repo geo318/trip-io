@@ -102,6 +102,9 @@ export const tripPatch = pgTable(
   },
   (t) => [
     index("trip_patch_trip_id_idx").on(t.tripId),
+    // Foreign keys set to null when an account or a patch is deleted.
+    index("trip_patch_accepted_by_idx").on(t.acceptedBy),
+    index("trip_patch_parent_id_idx").on(t.parentId),
     uniqueIndex("trip_patch_seq_idx").on(t.tripId, t.seq),
     // A retried request must not apply the same edit twice.
     uniqueIndex("trip_patch_client_seq_idx")

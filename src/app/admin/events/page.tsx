@@ -10,12 +10,14 @@ export default async function Page() {
   return (
     <>
       <PageHead title="Region updates">
-        Every world event the detectors wrote, newest first
+        Every world event the detectors wrote, newest first: forecasts, road and
+        rail reports, opening hours, local events and safety notices, with the
+        region each applies to and how many trips it touched.
       </PageHead>
       <DataTable
         table={table}
         initialSort={{ key: "observed", dir: "desc" }}
-        empty=" forecasts, road and rail reports, opening hours, local events and safety notices, with the region each applies to and how many trips it touched.:No events yet."
+        empty="No events yet."
       />
     </>
   );

@@ -15,9 +15,11 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import {
+  BRIEFING_EMAIL_JOB,
   BRIEFING_JOB,
   briefingPage,
   scheduleBriefings,
+  sendBriefingEmail,
   writeBriefing,
 } from "../../src/bll/briefing.ts";
 import { drain } from "../../src/bll/drain.ts";
@@ -154,12 +156,13 @@ const written: string[] = [];
  * A throwaway account, so the email path is walked rather than skipped. An
  * anonymous trip is briefed in the app and never emailed, which is correct and
  * is exactly why a smoke test that only ever creates one proves nothing about
- * delivery.
+ * delivery. The address is verified and each trip switches email on, because
+ * without both nothing is sent.
  */
 const userId = `smoke-${randomUUID()}`;
 await db.execute(sql`
   INSERT INTO "user" (id, name, email, email_verified)
-  VALUES (${userId}, 'Smoke Traveller', ${`${userId}@example.test`}, false)
+  VALUES (${userId}, 'Smoke Traveller', ${`${userId}@example.test`}, true)
 `);
 
 /**
@@ -204,6 +207,12 @@ async function buildTrip(
     console.error("could not build the trip", built);
     process.exit(1);
   }
+  // Email is opt-in. On for every trip here, the guest's included, so that what
+  // keeps their placeholder address from being used is that they are a guest.
+  await db.execute(sql`
+    UPDATE trip_watch SET channels = '{briefing,email}'::delivery_channel[]
+    WHERE trip_id = ${tripId}
+  `);
   return { tripId, outdoorId };
 }
 
@@ -276,6 +285,12 @@ try {
         const { tripId, date } = payload as { tripId: string; date: string };
         return writeBriefing(tripId, date, {
           brief: goodDraft,
+        });
+      },
+      // Posted by the handler above, so this same drain goes on to send it.
+      [BRIEFING_EMAIL_JOB]: async (payload) => {
+        const { briefingId } = payload as { briefingId: string };
+        return sendBriefingEmail(briefingId, {
           mail,
           appUrl: "https://example.test",
         });
@@ -311,7 +326,7 @@ try {
   // Idempotent: the store is the claim, so a second run writes nothing.
   step(
     "a second run",
-    await writeBriefing(loud.tripId, DATE, { brief: goodDraft, mail }),
+    await writeBriefing(loud.tripId, DATE, { brief: goodDraft }),
   );
 
   if (page) {
@@ -333,7 +348,6 @@ try {
       brief: async () => {
         throw new Error("the quiet path must not call a model");
       },
-      mail,
     }),
   );
   step("quiet briefing", (await briefingPage(quiet.tripId))?.briefing.document);
@@ -344,12 +358,10 @@ try {
   await routeToBriefing(refused, "Rain over the fortress from three.");
   const outcome = await writeBriefing(refused.tripId, DATE, {
     brief: losingDraft,
-    mail,
-    appUrl: "https://example.test",
   });
   step("refused draft", outcome);
-  if (sent.some((m) => m.to === guestEmail)) {
-    console.error("a guest's placeholder address was emailed");
+  if (outcome.ok && outcome.email !== "skipped") {
+    console.error("an email was queued to a guest's placeholder address");
     process.exitCode = 1;
   }
   step(
@@ -370,7 +382,7 @@ try {
 
   let threw = false;
   try {
-    await writeBriefing(unreachable.tripId, DATE, { brief: down, mail });
+    await writeBriefing(unreachable.tripId, DATE, { brief: down });
   } catch {
     threw = true;
   }
@@ -380,7 +392,6 @@ try {
     "on the last attempt, it sends the fallback",
     await writeBriefing(unreachable.tripId, DATE, {
       brief: down,
-      mail,
       lastChance: true,
     }),
   );
@@ -413,6 +424,12 @@ try {
     await db.execute(sql`
       DELETE FROM job WHERE kind = ${BRIEFING_JOB}
         AND payload->>'tripId' = ${tripId}
+    `);
+    await db.execute(sql`
+      DELETE FROM job WHERE kind = ${BRIEFING_EMAIL_JOB}
+        AND payload->>'briefingId' IN (
+          SELECT id::text FROM briefing WHERE trip_id = ${tripId}
+        )
     `);
     await db.execute(sql`
       DELETE FROM job WHERE kind = ${JUDGE_JOB}

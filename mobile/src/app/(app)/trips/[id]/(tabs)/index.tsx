@@ -139,7 +139,7 @@ export default function FullTrip() {
         <Line
           title="What I watch, and quiet hours"
           detail={
-            data.watch
+            data.watched && data.watch
               ? `At most ${data.watch.cap} interrupts on this trip`
               : "Not watched yet"
           }
@@ -154,7 +154,7 @@ export default function FullTrip() {
         />
         <Line
           title="The watch layer"
-          detail="Planning is free. Watching is what you pay for."
+          detail="What it does, and whether it is on for this trip"
           trailing={<Chevron />}
           onPress={() => to("/trips/[id]/pass")}
         />

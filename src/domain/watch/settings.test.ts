@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { eventKinds } from "./event.ts";
-import { CLOCK_TIME, capForDays, muteFamilies, tripDays } from "./settings.ts";
+import {
+  CLOCK_TIME,
+  type Contact,
+  capForDays,
+  DEFAULT_CHANNELS,
+  emailRecipient,
+  muteFamilies,
+  tripDays,
+} from "./settings.ts";
 
 describe("the interrupt budget", () => {
   test("is 3-5 for a week, as planned", () => {
@@ -45,5 +53,34 @@ describe("the families a traveller can mute", () => {
   test("every one is the namespace of some event kind, and every kind has one", () => {
     const used = new Set(eventKinds.map((k) => k.split(".")[0]));
     assert.deepEqual([...used].sort(), [...muteFamilies].sort());
+  });
+});
+
+describe("emailRecipient", () => {
+  const reader: Contact = {
+    email: "reader@example.test",
+    emailVerified: true,
+    isAnonymous: false,
+    channels: ["briefing", "email"],
+  };
+
+  test("is the owner's address once they have asked for email", () => {
+    assert.equal(emailRecipient(reader), reader.email);
+  });
+
+  test("is nobody on the default settings", () => {
+    assert.equal(
+      emailRecipient({ ...reader, channels: DEFAULT_CHANNELS }),
+      null,
+    );
+  });
+
+  test("is nobody until the address is proved theirs", () => {
+    assert.equal(emailRecipient({ ...reader, emailVerified: false }), null);
+  });
+
+  test("is never a guest's placeholder, nor a trip with no owner", () => {
+    assert.equal(emailRecipient({ ...reader, isAnonymous: true }), null);
+    assert.equal(emailRecipient(null), null);
   });
 });

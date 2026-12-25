@@ -311,6 +311,60 @@ export function detectWeather(
   );
 }
 
+/** A spell already stored for the region, and not over. */
+export type OpenSpell = {
+  id: string;
+  kind: string;
+  validFrom: string;
+  validTo: string;
+};
+
+export type Spell = {
+  draft: EventDraft;
+  /** The stored spell this one continues, or null when it is new. */
+  continues: string | null;
+};
+
+/**
+ * Which of a new forecast's spells are ones already stored.
+ *
+ * The dedupe key is not enough to say. A forecast starts at the current hour,
+ * so a spell under way always seems to begin now, and its key changes with
+ * every three-hour bucket: one long rain became a new event, with new matches
+ * and new verdicts, each time. A spell of the same kind whose window overlaps a
+ * stored one is that one, re-forecast. It keeps the start it had once it has
+ * begun, because that is when it began; one still ahead moves with its forecast.
+ *
+ * Each stored spell is continued at most once. When a forecast splits one in
+ * two, the first half is the old spell and the second is a new one.
+ */
+export function continueSpells(
+  drafts: readonly EventDraft[],
+  open: readonly OpenSpell[],
+  observedAt: string,
+): Spell[] {
+  const observed = Date.parse(observedAt);
+  const left = [...open].sort(
+    (a, b) => Date.parse(a.validFrom) - Date.parse(b.validFrom),
+  );
+
+  return drafts.map((draft) => {
+    const i = left.findIndex(
+      (s) =>
+        s.kind === draft.kind &&
+        Date.parse(s.validFrom) < Date.parse(draft.validTo) &&
+        Date.parse(s.validTo) > Date.parse(draft.validFrom),
+    );
+    if (i === -1) return { draft, continues: null };
+    const [spell] = left.splice(i, 1);
+    const begun = Date.parse(spell.validFrom) <= observed;
+    return {
+      draft: begun ? { ...draft, validFrom: spell.validFrom } : draft,
+      continues: spell.id,
+    };
+  });
+}
+
 /**
  * The port. `src/infra/open-meteo.ts` is the only implementation, and the only
  * file in the codebase that knows a provider's name — which is what lets the

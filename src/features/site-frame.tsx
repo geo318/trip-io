@@ -10,20 +10,17 @@ import { TopBar } from "./chrome";
 export function SiteFrame({
   active,
   tab,
-  watch,
   children,
 }: {
   /** The desktop bar's link that is current, if the page is one of them. */
   active?: "Trips" | "Explore" | "Saved";
   /** The phone's tab that is current. */
   tab: "Trips" | "Explore" | "Saved" | "Profile";
-  /** The watch chip: the account and plans screens show none. */
-  watch?: "watching" | "paused" | "none";
   children: React.ReactNode;
 }) {
   return (
     <div className="flex min-h-dvh flex-col">
-      <TopBar active={active} watch={watch} />
+      <TopBar active={active} />
       {children}
       <BottomNav items={homeTabs} active={tab} />
     </div>

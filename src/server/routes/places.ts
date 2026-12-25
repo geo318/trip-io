@@ -2,6 +2,7 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { z } from "zod";
 import { submitHoursReport } from "@/bll/hours-report";
+import { closedReportLimits, withinLimits } from "@/bll/limits.ts";
 import {
   catalogueByArea,
   destinationAt,
@@ -104,6 +105,11 @@ export const places = new Hono()
       if (!session) return c.json({ error: "unauthenticated" }, 401);
       if (session.user.isAnonymous) {
         return c.json({ error: "sign-in-required" }, 403);
+      }
+      if (
+        !(await withinLimits(closedReportLimits(session.user.id), new Date()))
+      ) {
+        return c.json({ error: "rate-limited" }, 429);
       }
       const result = await submitHoursReport(
         { placeId: c.req.valid("param").id, date: c.req.valid("json").date },

@@ -203,6 +203,16 @@ export function bucketStart(instant: string, bucketMs = DEDUPE_BUCKET_MS) {
 }
 
 /**
+ * Everything in a dedupe key but the start: which source says what about where.
+ * An event row does not name its region, so this is also how the open spells
+ * of one region are found (src/dal/events.ts, `openEvents`).
+ */
+export const dedupePrefix = (
+  event: Pick<EventDraft, "source" | "kind">,
+  regionSlug: string,
+): string => `${[event.source, event.kind, regionSlug].join("|")}|`;
+
+/**
  * `source + kind + region + bucketed valid_from`, as specced. Unique in the
  * database: a re-forecast updates the row it already wrote (severity,
  * confidence and the window all move as the forecast firms up) instead of
@@ -212,12 +222,7 @@ export function dedupeKey(
   event: Pick<EventDraft, "source" | "kind" | "validFrom">,
   regionSlug: string,
 ): string {
-  return [
-    event.source,
-    event.kind,
-    regionSlug,
-    bucketStart(event.validFrom),
-  ].join("|");
+  return `${dedupePrefix(event, regionSlug)}${bucketStart(event.validFrom)}`;
 }
 
 export function toWorldEvent(

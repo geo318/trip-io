@@ -144,13 +144,19 @@ export async function updateTripHeader(
   `);
 }
 
-/** Takes the row lock the whole append runs under. Null when there is no such trip. */
+/**
+ * Takes the row lock the whole append runs under. Null when there is no such
+ * trip. NO KEY: appends still wait for each other, but a row written elsewhere
+ * that only references the trip does not. Delivering an interrupt holds the
+ * trip's watch and then inserts such a row, while an append holds the trip and
+ * then writes its watch: with a full FOR UPDATE the two could deadlock.
+ */
 export async function lockTrip(
   tx: Tx,
   tripId: string,
 ): Promise<{ headPatchId: string | null } | null> {
   const locked = await tx.execute(
-    sql`SELECT id, head_patch_id FROM trip WHERE id = ${tripId} FOR UPDATE`,
+    sql`SELECT id, head_patch_id FROM trip WHERE id = ${tripId} FOR NO KEY UPDATE`,
   );
   if (locked.rows.length === 0) return null;
   return {
@@ -195,7 +201,9 @@ export async function upsertNode(
     : sql`(SELECT p.geom FROM place p WHERE p.id = ${node.placeId})`;
   // Updated in place rather than replaced: `event_match.node_id` cascades on
   // delete, and a moved stop must keep the matches already judged against it.
-  await tx.execute(sql`
+  // Only this trip's own row: a node's id is chosen by the client, and an id
+  // that is another trip's must not rewrite that trip's stop.
+  const written = await tx.execute(sql`
     INSERT INTO trip_node (id, trip_id, kind, place_id, starts_at, duration_min, indoor, geom, meta)
     VALUES (${id}, ${tripId}, ${node.kind}, ${node.placeId}, ${node.startsAt},
             ${node.durationMin}, ${node.indoor}, ${point}, ${JSON.stringify(node.meta)}::jsonb)
@@ -203,7 +211,12 @@ export async function upsertNode(
       kind = EXCLUDED.kind, place_id = EXCLUDED.place_id, starts_at = EXCLUDED.starts_at,
       duration_min = EXCLUDED.duration_min, indoor = EXCLUDED.indoor,
       geom = EXCLUDED.geom, meta = EXCLUDED.meta
+    WHERE trip_node.trip_id = EXCLUDED.trip_id
+    RETURNING id
   `);
+  if (written.rows.length === 0) {
+    throw new Error(`node ${id} belongs to another trip`);
+  }
 }
 
 export async function deleteNode(
@@ -368,7 +381,22 @@ export async function reassignTrips(
       WHERE user_id = ${fromUserId}
       ON CONFLICT DO NOTHING
     `),
+    // An applied alert must name who accepted it (trip_patch_intervention_accepted),
+    // so the anonymous user could not be deleted while a patch still named them.
+    db.execute(sql`
+      UPDATE trip_patch SET accepted_by = ${toUserId}
+      WHERE accepted_by = ${fromUserId}
+    `),
   ]);
+}
+
+/**
+ * Deletes every trip a user owns, and with each its stops, patches, alerts and
+ * briefings. Run before the user is deleted: `trip.user_id` is only set null,
+ * which would leave the itinerary behind with nobody able to delete it.
+ */
+export async function deleteTripsOf(userId: string): Promise<void> {
+  await db.execute(sql`DELETE FROM trip WHERE user_id = ${userId}`);
 }
 
 export type TripListRow = {

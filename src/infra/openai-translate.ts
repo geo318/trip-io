@@ -1,7 +1,7 @@
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import type { Translated, Translator } from "../domain/watch/extraction.ts";
-import { generateJson } from "./openai.ts";
+import { generateJson, QUEUED_CALL } from "./openai.ts";
 
 // The translator port, on the model the rest of the product already uses.
 // Google's Cloud Translation LLM model is the other candidate; it needs a
@@ -41,6 +41,7 @@ export const translateWithOpenAI: Translator = async (
     format: FORMAT,
     // Translation is not deciding anything.
     effort: "low",
+    limits: QUEUED_CALL,
   });
   const parsed = schema.safeParse(raw);
   if (!parsed.success || parsed.data.english.trim().length === 0) {

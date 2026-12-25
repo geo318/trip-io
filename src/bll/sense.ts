@@ -1,15 +1,25 @@
+import { recordCheck } from "../dal/checks.ts";
 import {
+  openEvents,
   purgeExpiredEvents,
   regionsToSense,
   reopenMatches,
   type SenseRegion,
+  updateEvent,
   upsertEvent,
 } from "../dal/events.ts";
-import { dedupeKey, severityRank } from "../domain/watch/event.ts";
+import { inParallel } from "../domain/in-parallel.ts";
 import {
+  dedupeKey,
+  severityRank,
+  weatherKinds,
+} from "../domain/watch/event.ts";
+import {
+  continueSpells,
   DEFAULT_HORIZON_HOURS,
   detectWeather,
   type Forecaster,
+  SOURCE,
 } from "../domain/watch/weather.ts";
 import { openMeteo } from "../infra/open-meteo.ts";
 
@@ -50,6 +60,21 @@ export type SenseReport = {
  */
 export const EVENT_RETENTION_DAYS = 30;
 
+/**
+ * One region failing is that region's bad hour. Every region failing is the
+ * source being down, and a run that got nothing must not look like one that
+ * found nothing.
+ */
+export const everyRegionFailed = (
+  report: Pick<SenseReport, "regions" | "failed">,
+): boolean => report.regions > 0 && report.failed === report.regions;
+
+/**
+ * Regions asked about at once. One at a time, a slow provider and sixty regions
+ * would outlast the function; all at once would meet its rate limit.
+ */
+const REGIONS_AT_ONCE = 5;
+
 export type SenseDeps = {
   forecast?: Forecaster;
   horizonHours?: number;
@@ -67,18 +92,23 @@ async function senseRegion(
   let escalated = 0;
 
   const hourly = await forecast(region.pollPoint, horizonHours);
-  for (const draft of detectWeather(hourly, { observedAt, horizonHours })) {
-    const key = dedupeKey(draft, region.slug);
-    const written = await upsertEvent(draft, {
-      regionSlug: region.slug,
-      observedAt,
-      dedupeKey: key,
-    });
+  const spells = continueSpells(
+    detectWeather(hourly, { observedAt, horizonHours }),
+    await openEvents(SOURCE, weatherKinds, region.slug, observedAt),
+    observedAt,
+  );
+  for (const { draft, continues } of spells) {
+    const written = continues
+      ? await updateEvent(continues, draft, observedAt)
+      : await upsertEvent(draft, {
+          regionSlug: region.slug,
+          observedAt,
+          dedupeKey: dedupeKey(draft, region.slug),
+        });
     if (!written) continue;
     events++;
 
-    // The dedupe key deliberately collapses an hourly re-forecast onto one
-    // row. That is right until the forecast gets worse: a spell judged as
+    // An hourly re-forecast is deliberately collapsed onto one row. That is right until the forecast gets worse: a spell judged as
     // drizzle must not keep that verdict once it is a downpour.
     if (
       written.previousSeverity &&
@@ -88,6 +118,8 @@ async function senseRegion(
     }
   }
 
+  // Last, so a region counts as checked only once its events are stored.
+  await recordCheck(SOURCE, observedAt, region.slug);
   return { ...base, events, escalated };
 }
 
@@ -103,22 +135,28 @@ export async function senseWeather(deps: SenseDeps = {}): Promise<SenseReport> {
   const observedAt = (deps.now?.() ?? new Date()).toISOString();
 
   const regions = await regionsToSense(horizonHours);
-  const byRegion: RegionReport[] = [];
+  const byRegion = await inParallel(
+    regions,
+    REGIONS_AT_ONCE,
+    async (region): Promise<RegionReport> => {
+      try {
+        return await senseRegion(region, forecast, horizonHours, observedAt);
+      } catch (error) {
+        return {
+          region: region.slug,
+          trips: region.trips,
+          events: 0,
+          escalated: 0,
+          error: (error as Error).message,
+        };
+      }
+    },
+  );
 
-  for (const region of regions) {
-    try {
-      byRegion.push(
-        await senseRegion(region, forecast, horizonHours, observedAt),
-      );
-    } catch (error) {
-      byRegion.push({
-        region: region.slug,
-        trips: region.trips,
-        events: 0,
-        escalated: 0,
-        error: (error as Error).message,
-      });
-    }
+  const failed = byRegion.filter((r) => r.error).length;
+  // No live trip anywhere is a run that worked: there was nobody to ask for.
+  if (!everyRegionFailed({ regions: regions.length, failed })) {
+    await recordCheck(SOURCE, observedAt);
   }
 
   // Housekeeping belongs to the loop that creates the rows. Events an
@@ -130,7 +168,7 @@ export async function senseWeather(deps: SenseDeps = {}): Promise<SenseReport> {
     purged,
     events: byRegion.reduce((n, r) => n + r.events, 0),
     escalated: byRegion.reduce((n, r) => n + r.escalated, 0),
-    failed: byRegion.filter((r) => r.error).length,
+    failed,
     byRegion,
     ms: Date.now() - started,
   };

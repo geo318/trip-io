@@ -41,7 +41,7 @@ export function PageSkeleton({
 }) {
   return (
     <>
-      <TopBar watch="none" active={active} />
+      <TopBar active={active} />
       <main className="flex-1 pb-24 lg:pb-0" aria-busy="true">
         <span className="sr-only">Loading</span>
         <div

@@ -7,6 +7,7 @@ import { highlightsFor } from "@/bll/highlights.ts";
 import { findHome } from "@/bll/home.ts";
 import { planningTurn } from "@/bll/intake.ts";
 import { alertsPage } from "@/bll/interventions.ts";
+import { askLimits, buildLimits, withinLimits } from "@/bll/limits.ts";
 import { GOOGLE_CONTENT_TTL_S } from "@/bll/place-enrichment.ts";
 import { type RatingDeps, ratedInArea, ratingDefaults } from "@/bll/ratings.ts";
 import { searchSights, sightNamed, takeSight } from "@/bll/sight-search.ts";
@@ -56,7 +57,7 @@ import {
   intakeMessage,
   intakeState,
 } from "@/domain/trip/generate/intake.ts";
-import { patchOps } from "@/domain/trip/patch.ts";
+import { headerFits, patchOps } from "@/domain/trip/patch.ts";
 import { CLOCK_TIME, channels, muteFamilies } from "@/domain/watch/settings.ts";
 import {
   googleLocalities,
@@ -189,11 +190,21 @@ export const trips = new Hono<SessionEnv>()
   // trip", and the phone app's trip list.
   .get("/", async (c) => c.json({ trips: await myTrips(c.get("userId")) }))
 
-  .post("/", zValidator("json", z.object({ trip: tripHeader })), async (c) =>
-    c.json(
-      { id: await createTrip(c.req.valid("json").trip, c.get("userId")) },
-      201,
+  .post(
+    "/",
+    zValidator(
+      "json",
+      z.object({
+        trip: tripHeader.refine(headerFits, {
+          message: "the trip's details are too long",
+        }),
+      }),
     ),
+    async (c) =>
+      c.json(
+        { id: await createTrip(c.req.valid("json").trip, c.get("userId")) },
+        201,
+      ),
   )
 
   // Where a conversation starts, for a client that cannot run the domain's
@@ -332,6 +343,18 @@ export const trips = new Hono<SessionEnv>()
     async (c) => {
       const { requestId, ...wanted } = c.req.valid("json");
       const userId = c.get("userId");
+
+      // A repeat of a build already asked for costs nothing, so it is never
+      // refused: it is how a page finds the trip it was waiting for.
+      const known = requestId && (await buildState(requestId, userId));
+      if (!known && !(await withinLimits(buildLimits(userId), new Date()))) {
+        const message =
+          "That is as many trips as I can build for now. Try again later.";
+        return c.json(
+          { error: "rate-limited" as const, message, explanations: [message] },
+          429,
+        );
+      }
 
       let result: Awaited<ReturnType<typeof generateTrip>>;
       if (requestId) {
@@ -727,6 +750,9 @@ export const trips = new Hono<SessionEnv>()
       const access = await accessTrip(id, c.get("userId"));
       if (!access.ok) return denied(c, access.reason);
 
+      if (!(await withinLimits(askLimits(c.get("userId")), new Date()))) {
+        return c.json({ error: "rate-limited" as const }, 429);
+      }
       const result = await askAboutTrip(id, c.req.valid("json").question);
       if (result.ok) {
         return c.json({ answer: result.answer, grounded: result.grounded });

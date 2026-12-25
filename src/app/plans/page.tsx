@@ -89,7 +89,7 @@ export default async function PlansPage() {
   ];
 
   return (
-    <SiteFrame tab="Profile" watch="none">
+    <SiteFrame tab="Profile">
       <PlansColumn>
         <div className="grid w-full gap-[18px] lg:grid-cols-2">
           <Card className="flex flex-col gap-4 p-6">

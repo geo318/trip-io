@@ -5,6 +5,7 @@ import {
   liveEventAreas,
   liveMatchesFor,
 } from "../dal/matches.ts";
+import { passFor } from "../dal/passes.ts";
 import { type PlaceCard, placeCards } from "../dal/places.ts";
 import { type PatchRecord, type TripListRow, tripsFor } from "../dal/trips.ts";
 import { loadWatch, type Watch } from "../dal/watches.ts";
@@ -36,7 +37,14 @@ export type TripScreen = TripView & {
   alerts: AlertsPage;
   /** The patch log, newest first. */
   history: PatchRecord[];
+  /** The watch settings. Every trip with stops has them, watched or not. */
   watch: Watch | null;
+  /**
+   * Whether anything is checking this trip: it holds a watch pass, which is
+   * what the pipeline asks (`passHeld`, src/dal/passes.ts). A screen may only
+   * say "watching" or "all clear" when this is true.
+   */
+  watched: boolean;
   lastCheck: string | null;
   /**
    * The document before the head patch, when there is one before it: what the
@@ -50,7 +58,7 @@ export async function tripScreen(tripId: string): Promise<TripScreen | null> {
   const view = await tripView(tripId);
   if (!view) return null;
 
-  const [places, matches, events, alerts, patches, watch, lastCheck] =
+  const [places, matches, events, alerts, patches, watch, pass, lastCheck] =
     await Promise.all([
       placeCards(placeIdsOf(view.doc)),
       liveMatchesFor(tripId),
@@ -58,6 +66,7 @@ export async function tripScreen(tripId: string): Promise<TripScreen | null> {
       alertsPage(tripId),
       history(tripId),
       loadWatch(tripId),
+      passFor(tripId),
       lastCheckFor(tripId),
     ]);
 
@@ -80,6 +89,7 @@ export async function tripScreen(tripId: string): Promise<TripScreen | null> {
     alerts,
     history: patches,
     watch,
+    watched: watch !== null && pass !== null,
     lastCheck,
     before,
   };

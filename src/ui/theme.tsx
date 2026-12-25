@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./icon";
 import { DARK_QUERY, STORAGE_KEY } from "./theme-script";
@@ -69,6 +69,11 @@ export function useThemePreference() {
     () => "system" as const,
   );
   return [preference, setPreference] as const;
+}
+
+/** For a document drawn without the root layout's script: its theme, applied. */
+export function useAppliedTheme() {
+  useLayoutEffect(() => apply(readPreference()), []);
 }
 
 const options: Array<{

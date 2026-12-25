@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { menuLinks, whoLine } from "./account-menu-model.ts";
+import { canSignOut, menuLinks, whoLine } from "./account-menu-model.ts";
 
 const member = { kind: "member", name: "Mari", email: "m@x.ge" } as const;
 const labels = (links: ReturnType<typeof menuLinks>) =>
@@ -33,6 +33,13 @@ describe("the menu", () => {
     const links = menuLinks("abc", { kind: "guest" });
     assert.ok(labels(links).includes("Create an account"));
     assert.ok(labels(links).includes("Account"));
+  });
+
+  test("only a member can sign out: a guest would lose their trips", () => {
+    assert.equal(canSignOut(member), true);
+    assert.equal(canSignOut({ kind: "guest" }), false);
+    assert.equal(canSignOut({ kind: "unknown" }), false);
+    assert.equal(canSignOut({ kind: "signed-out" }), false);
   });
 
   test("before it is known who is asking, the trip's pages are there and no sign-in is", () => {

@@ -54,6 +54,8 @@ export type PlanningResult =
 /** A conversation is a dozen turns; this is room for several, not for a script. */
 const PER_MINUTE = 10;
 const PER_DAY = 150;
+/** For everyone: a guest session is free to make, so each new one is a new allowance. */
+const ALL_PER_DAY = 5_000;
 
 export async function planningTurn(
   userId: string,
@@ -71,7 +73,8 @@ export async function planningTurn(
   const now = deps.now();
   if (
     (await deps.count(`intake:user:${userId}:m`, 60, now)) > PER_MINUTE ||
-    (await deps.count(`intake:user:${userId}:d`, 86_400, now)) > PER_DAY
+    (await deps.count(`intake:user:${userId}:d`, 86_400, now)) > PER_DAY ||
+    (await deps.count("intake:all:d", 86_400, now)) > ALL_PER_DAY
   ) {
     return { ok: false, reason: "rate-limited" };
   }

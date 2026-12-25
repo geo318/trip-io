@@ -216,7 +216,10 @@ export default async function WatchSettingsPage({
     );
   }
 
-  const { screen, trip, userId } = await loadTrip(tripId);
+  const { screen, trip, userId } = await loadTrip(
+    tripId,
+    `/trips/${tripId}/watch`,
+  );
   const offer = await offerFor(trip.id, userId);
   const watch = screen.watch;
 

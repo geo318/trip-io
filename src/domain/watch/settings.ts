@@ -35,10 +35,36 @@ export type MuteFamily = (typeof muteFamilies)[number];
 export const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /**
- * The one channel that exists until Phase 4, and the one that stays safe after
- * it: the briefing costs the traveller nothing to receive.
+ * The briefing in the app, which costs the traveller nothing to receive. Push
+ * and email are both opt-in: neither is sent until it is switched on for the
+ * trip, on the watch settings screen.
  */
 export const DEFAULT_CHANNELS = ["briefing"] as const;
+
+/** A trip's owner, and the channels its watch may use. */
+export type Contact = {
+  email: string;
+  emailVerified: boolean;
+  isAnonymous: boolean;
+  channels: readonly string[];
+};
+
+/**
+ * The address a briefing may be emailed to, or null when it may not be.
+ *
+ * Three things have to hold. The traveller switched email on for this trip. The
+ * address is proved theirs: anyone can type someone else's when signing up, and
+ * that person did not ask for a daily email. And it is an address at all —
+ * Better Auth gives every guest a generated placeholder (`<id>@anonymous.…`)
+ * because the column is NOT NULL, so a guest is recognised by the flag, never
+ * by a missing email.
+ */
+export const emailRecipient = (contact: Contact | null): string | null =>
+  contact?.channels.includes("email") &&
+  contact.emailVerified &&
+  !contact.isAnonymous
+    ? contact.email
+    : null;
 
 /**
  * How many times a trip may be interrupted, ever. Roughly one every other day,

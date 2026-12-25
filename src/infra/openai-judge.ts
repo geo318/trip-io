@@ -1,7 +1,7 @@
 import { zodTextFormat } from "openai/helpers/zod";
 import type { Judge, JudgeInput } from "../domain/watch/judge.ts";
 import { verdict } from "../domain/watch/judge.ts";
-import { generateJson } from "./openai.ts";
+import { generateJson, QUEUED_CALL } from "./openai.ts";
 
 // The only model call in the watch pipeline, and the only one that runs per
 // matched pair rather than per region. Everything in the architecture upstream
@@ -134,4 +134,5 @@ export const judgeWithOpenAI: Judge = (input) =>
     // about anything, and the one the eval harness scores. The composers only
     // write, and run on less.
     effort: "medium",
+    limits: QUEUED_CALL,
   });

@@ -5,7 +5,7 @@ import {
   type Extractor,
   extractableKinds,
 } from "../domain/watch/extraction.ts";
-import { generateJson } from "./openai.ts";
+import { generateJson, QUEUED_CALL } from "./openai.ts";
 
 // Detectors 3 and 4's model call. It finds claims and quotes the sentence each
 // rests on; everything about whether a claim may become an event is a guard in
@@ -95,4 +95,5 @@ export const extractWithOpenAI: Extractor = (input) =>
     format: FORMAT,
     // Reading for facts, not deciding: the guards decide.
     effort: "low",
+    limits: QUEUED_CALL,
   });

@@ -110,6 +110,8 @@ const WET_MM = 0.2;
 
 const MINUTE = 60;
 const DAY = 86_400;
+/** For everyone: a guest session is free to make, so each new one is a new allowance. */
+const ALL_PER_DAY = 3_000;
 
 export async function suggestForStop(
   tripId: string,
@@ -127,7 +129,8 @@ export async function suggestForStop(
     (await deps.count(`suggest:user:${userId}:m`, MINUTE, now)) >
       deps.limits.userPerMinute ||
     (await deps.count(`suggest:user:${userId}:d`, DAY, now)) >
-      deps.limits.userPerDay
+      deps.limits.userPerDay ||
+    (await deps.count("suggest:all:d", DAY, now)) > ALL_PER_DAY
   ) {
     return { ok: false, reason: "rate-limited" };
   }

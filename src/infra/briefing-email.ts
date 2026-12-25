@@ -55,7 +55,7 @@ const longDate = new Intl.DateTimeFormat("en-GB", {
 export type EmailLinks = {
   /** The in-app briefing, which is where every link in the email goes. */
   briefing: string;
-  /** Watch settings — the one-click way to stop receiving these. */
+  /** The trip's watch settings, where the Email switch turns these off. */
   settings: string;
   /** The open pixel. Absent in a preview render. */
   pixel?: string;

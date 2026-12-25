@@ -9,35 +9,50 @@ export type NewItem = {
   url: string;
   text: string;
   publishedAt: string | null;
+  /** What the job needs besides the item's id. */
+  payload?: Record<string, unknown>;
 };
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /**
- * Store what a feed returned, and say which of it was new. An item whose text
- * is the same as one already stored — same source, same url, same hash — is
- * skipped, which is what keeps an hourly poll of an unchanged feed from
- * costing a single model call. A page whose text changed is stored again as a
- * new version: a festival's date being corrected is news.
+ * Store what a feed returned and post a job to read each item that was new;
+ * says how many were. An item whose text is the same as one already stored —
+ * same source, same url, same hash — is skipped, which is what keeps an hourly
+ * poll of an unchanged feed from costing a single model call. A page whose text
+ * changed is stored again as a new version: a festival's date being corrected
+ * is news.
+ *
+ * The item and its job are one statement. Stored without a job, an item is never
+ * new again and so is never read.
  */
-export async function storeItems(
+export async function storeAndQueue(
   source: string,
   language: string,
+  kind: string,
   items: readonly NewItem[],
-): Promise<string[]> {
-  const ids: string[] = [];
+): Promise<number> {
+  let stored = 0;
   for (const item of items) {
     const rows = await db.execute(sql`
-      INSERT INTO source_item
-        (source, url, content_hash, published_at, language, original_text)
-      VALUES (${source}, ${item.url}, ${hash(item.text)},
-              ${item.publishedAt}::timestamptz, ${language}, ${item.text})
-      ON CONFLICT (source, url, content_hash) DO NOTHING
+      WITH stored AS (
+        INSERT INTO source_item
+          (source, url, content_hash, published_at, language, original_text)
+        VALUES (${source}, ${item.url}, ${hash(item.text)},
+                ${item.publishedAt}::timestamptz, ${language}, ${item.text})
+        ON CONFLICT (source, url, content_hash) DO NOTHING
+        RETURNING id
+      )
+      INSERT INTO job (kind, payload)
+      SELECT ${kind}::text,
+             ${JSON.stringify(item.payload ?? {})}::jsonb
+               || jsonb_build_object('itemId', id)
+      FROM stored
       RETURNING id
     `);
-    if (rows.rows[0]) ids.push(rows.rows[0].id as string);
+    stored += rows.rows.length;
   }
-  return ids;
+  return stored;
 }
 
 export type LoadedItem = StoredItem & { id: string; status: string };

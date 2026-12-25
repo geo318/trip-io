@@ -111,14 +111,14 @@ a second deploy step. Vercel cron would have been zero extra infrastructure.
 Trigger.dev could run the pipeline rather than just trigger it — tasks on their infrastructure have
 no Vercel function ceiling and bring their own retries and concurrency control, which would make the
 `job` table and the drain largely redundant. That is a real option and it is a Phase 5 decision to
-make on evidence, not in passing: the queue is built, tested and exercised, and the drain's 240s
+make on evidence, not in passing: the queue is built, tested and exercised, and the drain's 200s
 budget fits Vercel's 300s ceiling comfortably. If it is ever taken, `judgeMatch(matchId)` is already
 a plain function a task could call directly — which is what the layering was for.
 
 Revisited in Phase 5 and still not taken. The interrupt path leans on the queue rather than around
 it: delivery is its own job so a push outage retries without re-judging, and its last-attempt
 fallback — give the slot back, send the verdict to the briefing — reads the job's attempt count.
-Nothing Phase 5 added comes near the 240s budget. What would change the answer is the next item's
+Nothing Phase 5 added comes near the 200s budget. What would change the answer is the next item's
 latency, not throughput.
 
 ### 3. `RESEND_API_KEY` + `BRIEFING_FROM` — the briefing is written but not posted
@@ -128,6 +128,9 @@ The briefing composes, stores and renders without them; only the send is skipped
 domain at Resend — DNS records, so start it a day before you need it — and `BRIEFING_FROM` set to
 the verified identity. `APP_URL` must also be set, because a link in an email has to be absolute;
 unset, the send is refused rather than a briefing going out with broken links.
+
+With both set, email still goes only to a traveller who switched Email on for the trip and whose
+address is verified. The default is off, so setting the keys on its own sends nothing.
 
 Until then the in-app briefing at `/trips/{id}/briefing` is the whole product surface, which is
 enough to put in front of the three travellers Phase 4 asks for.
@@ -187,7 +190,24 @@ there, in order:
    upload is by hand).
 
 `com.tripio.app` in `app.json` is a placeholder bundle id and package name: change it before the first
-store build, because it cannot be changed after. Until a phone is registered and a trip's
+store build, because it cannot be changed after.
+
+What only the owner can supply before a store build, none of it in the repo:
+
+- **The bundle id and package name**, to replace `com.tripio.app`. Decide them before the Firebase and
+  Apple records below, which are made for one id.
+- **The Expo project id**, from step 1.
+- **`google-services.json`**, from a Firebase project with the final package name, named in `app.json`
+  as `android.googleServicesFile`. Android gets no push token without it.
+- **The art.** `mobile/assets/` still holds the Expo template's icon, the three Android icon layers and
+  the favicon, and the splash screen is given no image. The stores want screenshots as well.
+- **A way to sell further watched trips.** The app gives the free first watch and then says that more
+  are not available in it. Selling them there takes the stores' own billing.
+
+`ios.config.usesNonExemptEncryption` is `false` because the app uses only the system's HTTPS and
+keychain. Look at it again if a dependency that encrypts is added.
+
+Until a phone is registered and a trip's
 watch has `push` among its channels (`PATCH /api/trips/{id}/watch`), every interrupt is sent to the
 briefing as `no-device` or `no-interrupt-channel`. `EXPO_ACCESS_TOKEN` is optional hardening, for
 after "enhanced push security" is enabled on the Expo project.
@@ -256,13 +276,12 @@ about delivery.
 ## Housekeeping that has no owner yet
 
 - `purgeExpiredEvents` runs inside the sense loop and drops events more than 30 days past their
-  window, keeping any an intervention cites. Nothing calls the sense loop on a timer, so nothing is
-  being purged.
+  window, keeping any an intervention cites. The outcomes sweep drops finished jobs and usage counters
+  older than two weeks.
 - Failed jobs keep their row after `MAX_ATTEMPTS` — the error is the only record of what the
   pipeline could not do. A judge job that gives up leaves its pair queued and unjudged; the quiet
-  briefing counts it as unresolved rather than calling the day clear. `queueDepth()` counts them; `/ops` does not show
-  them yet — it shows when sensing and judging last ran, which catches a stopped pipeline but not a
-  stuck queue.
+  briefing counts it as unresolved rather than calling the day clear. `/ops` shows them for
+  the last seven days, with what is waiting, the oldest job due and the emails that did not go out.
 - **`/ops` and the price of a model call.** `/ops` needs `CURATOR_EMAILS` (the same allowlist as
   `/curate`) and a verified, non-anonymous sign-in. Model spend is recorded from migration 0020 on, in
   tokens; dollars appear once `gpt-5.4-mini` has an entry in `PRICES` (`src/domain/watch/kill-criteria.ts`),

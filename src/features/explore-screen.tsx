@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { prominence } from "@/domain/catalogue/prominence";
 import { dayHref } from "@/features/trip-links";
 import { apiClient } from "@/lib/hono-client";
@@ -13,8 +13,16 @@ import { Icon } from "@/ui/icon";
 import { MapStyleSwitch } from "@/ui/map/map-style-switch";
 import { type MapStop, TripMap } from "@/ui/map/trip-map";
 import { Eyebrow, Headline, Prose, Title } from "@/ui/text";
+import { attempt } from "./attempt";
 import { ExploreAreaProvider } from "./explore-area";
-import { GROUPS, groupName } from "./explore-model";
+import {
+  addStep,
+  currentTrips,
+  GROUPS,
+  groupName,
+  type MyTrips,
+  type TripRef,
+} from "./explore-model";
 import { ExploreSkeleton } from "./explore-skeleton";
 import { PlaceDetail } from "./place-detail";
 import { SaveToggle } from "./save-toggle";
@@ -35,8 +43,6 @@ type Hit = {
   websites?: number;
 };
 
-type TripRef = { id: string; title: string; startsAt: string; endsAt: string };
-
 export type AreaChip = { slug: string; name: string; count: number };
 
 const tierLine = {
@@ -45,28 +51,54 @@ const tierLine = {
   raw: "Not checked yet — you can still add it yourself",
 } as const;
 
-function AddToTrip({ hit, trips }: { hit: Hit; trips: TripRef[] | null }) {
+function AddToTrip({
+  hit,
+  trips,
+  readTrips,
+}: {
+  hit: Hit;
+  trips: MyTrips;
+  /** Reads them again, for a tap that comes before they are known. */
+  readTrips: () => Promise<MyTrips>;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [failed, setFailed] = useState(false);
   const today = new Date().toISOString().slice(0, 10);
-  const current = (trips ?? []).filter((t) => t.endsAt.slice(0, 10) >= today);
+  const current = currentTrips(trips, today);
 
   const go = (trip: TripRef) =>
     router.push(dayHref(trip.id, "today", { add: true, q: hit.name }));
 
+  const add = async () => {
+    setFailed(false);
+    let step = addStep(trips, today);
+    if (step.go === "ask") {
+      setAsking(true);
+      step = addStep(await readTrips(), today);
+      setAsking(false);
+    }
+    if (step.go === "ask") setFailed(true);
+    else if (step.go === "sign-in") router.push("/sign-in?next=/explore");
+    else if (step.go === "new") router.push("/new");
+    else if (step.go === "trip") go(step.trip);
+    else setOpen((v) => !v);
+  };
+
   return (
-    <div className="relative">
-      <Button
-        size="sm"
-        onClick={() => {
-          if (trips === null) router.push("/sign-in?next=/explore");
-          else if (current.length === 0) router.push("/new");
-          else if (current.length === 1) go(current[0]);
-          else setOpen((v) => !v);
-        }}
-      >
+    <div className="relative flex flex-col items-end gap-1">
+      <Button size="sm" disabled={asking} onClick={add}>
         Add to trip
       </Button>
+      {failed ? (
+        <span
+          role="alert"
+          className="max-w-[140px] text-right text-mini text-alert"
+        >
+          I couldn’t read your trips. Try again.
+        </span>
+      ) : null}
       {open ? (
         <Card className="absolute right-0 top-9 z-30 w-[240px] overflow-hidden shadow-lifted">
           {current.map((trip, i) => (
@@ -104,8 +136,11 @@ function Browser({
   onOpen,
   hits,
   loading,
+  failed,
+  onRetry,
   saved,
   trips,
+  readTrips,
   selected,
   rowRef,
 }: {
@@ -122,8 +157,12 @@ function Browser({
   onOpen: (id: string) => void;
   hits: Hit[];
   loading: boolean;
+  /** The last search got no answer. */
+  failed: boolean;
+  onRetry: () => void;
   saved: Set<string>;
-  trips: TripRef[] | null;
+  trips: MyTrips;
+  readTrips: () => Promise<MyTrips>;
   selected: string | null;
   rowRef: (id: string) => (el: HTMLDivElement | null) => void;
 }) {
@@ -211,7 +250,17 @@ function Browser({
           loading && "opacity-60",
         )}
       >
-        {hits.length === 0 && !loading ? (
+        {failed ? (
+          <div
+            role="alert"
+            className="flex flex-col items-center gap-3 px-6 py-10 text-center"
+          >
+            <Prose>I couldn’t load the places just now.</Prose>
+            <Button size="sm" onClick={onRetry}>
+              Try again
+            </Button>
+          </div>
+        ) : hits.length === 0 && !loading ? (
           <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
             <Prose>Nothing in the catalogue matches that.</Prose>
             <span className="text-mini text-ink-faint">
@@ -259,7 +308,7 @@ function Browser({
                       placeId={hit.id}
                       defaultSaved={saved.has(hit.id)}
                     />
-                    <AddToTrip hit={hit} trips={trips} />
+                    <AddToTrip hit={hit} trips={trips} readTrips={readTrips} />
                   </div>
                 </div>
               </div>
@@ -295,7 +344,10 @@ export function ExploreScreen({
   const [hits, setHits] = useState<Hit[]>([]);
   const [loading, setLoading] = useState(true);
   const [saved, setSaved] = useState<Set<string>>(new Set());
-  const [trips, setTrips] = useState<TripRef[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  /** Counts "Try again": the same search, asked once more. */
+  const [tries, setTries] = useState(0);
+  const [trips, setTrips] = useState<MyTrips>({ status: "loading" });
   const [selected, setSelected] = useState<string | null>(null);
   const rows = useRef(new Map<string, HTMLDivElement>());
   // One layout at a time: two hidden maps would be two map loads
@@ -310,34 +362,68 @@ export function ExploreScreen({
     return () => media.removeEventListener("change", update);
   }, []);
 
-  // What is the traveller's own: kept places and trips. Signed out, neither.
-  useEffect(() => {
-    apiClient.api.saved.$get().then(async (res) => {
-      if (res.ok) setSaved(new Set((await res.json()).placeIds));
+  const readTrips = useCallback(async (): Promise<MyTrips> => {
+    const mine = await attempt(async (): Promise<MyTrips> => {
+      const res = await apiClient.api.trips.$get();
+      // requireSession answers 401 before the typed handler is reached.
+      if ((res.status as number) === 401) return { status: "signed-out" };
+      if (!res.ok) return { status: "failed" };
+      return { status: "ready", trips: (await res.json()).trips };
     });
-    apiClient.api.trips.$get().then(async (res) => {
-      if (res.ok) setTrips((await res.json()).trips);
-    });
+    const known: MyTrips = mine ?? { status: "failed" };
+    setTrips(known);
+    return known;
   }, []);
 
+  // What is the traveller's own: kept places and trips. Signed out, neither.
+  // Unread, a bookmark is drawn empty and saving still works.
   useEffect(() => {
+    void attempt(async () => {
+      const res = await apiClient.api.saved.$get();
+      if (res.ok) setSaved(new Set((await res.json()).placeIds));
+    });
+    void readTrips();
+  }, [readTrips]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `tries` asks the same search again
+  useEffect(() => {
+    // One search at a time: a new filter drops the answer to the last.
+    const controller = new AbortController();
     setLoading(true);
     const timer = setTimeout(async () => {
-      const res = await apiClient.api.places.$get({
-        query: {
-          q: query.trim() || undefined,
-          area: (area ?? undefined) as never,
-          group: (group ?? undefined) as never,
-          listed: listed ? "true" : undefined,
-          // Every listed place goes on the map; the list shows the first.
-          limit: listed ? "5000" : "40",
-        },
-      });
-      if (res.ok) setHits((await res.json()).places as Hit[]);
-      setLoading(false);
+      try {
+        const res = await apiClient.api.places.$get(
+          {
+            query: {
+              q: query.trim() || undefined,
+              area: (area ?? undefined) as never,
+              group: (group ?? undefined) as never,
+              listed: listed ? "true" : undefined,
+              // Every listed place goes on the map; the list shows the first.
+              limit: listed ? "5000" : "40",
+            },
+          },
+          { init: { signal: controller.signal } },
+        );
+        if (!res.ok) throw new Error(String(res.status));
+        const body = await res.json();
+        if (controller.signal.aborted) return;
+        setHits(body.places as Hit[]);
+        setFailed(false);
+      } catch {
+        if (controller.signal.aborted) return;
+        // The last search's places are not this one's: no pins, no rows.
+        setHits([]);
+        setFailed(true);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
     }, 250);
-    return () => clearTimeout(timer);
-  }, [query, area, group, listed]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, area, group, listed, tries]);
 
   const stops: MapStop[] = hits.map((h) => ({
     id: h.id,
@@ -382,8 +468,11 @@ export function ExploreScreen({
       onOpen={open}
       hits={hits}
       loading={loading}
+      failed={failed}
+      onRetry={() => setTries((n) => n + 1)}
       saved={saved}
       trips={trips}
+      readTrips={readTrips}
       selected={selected}
       rowRef={(id) => (el) => {
         if (el) rows.current.set(id, el);
@@ -396,7 +485,13 @@ export function ExploreScreen({
     <PlaceDetail
       placeId={opened}
       // Trips answer only a session, guests included.
-      signedIn={trips !== null}
+      signedIn={
+        trips.status === "ready"
+          ? true
+          : trips.status === "signed-out"
+            ? false
+            : null
+      }
       onClose={() => setOpened(null)}
     />
   ) : null;

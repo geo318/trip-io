@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { interventionCard } from "@/bll/interventions.ts";
 import { advisory, getTrip, roadAdvisory, type Trip } from "@/data/trip";
 import { InterventionScreen } from "@/features/intervention";
 import { getAuth } from "@/infra/auth.ts";
+import { signInTo } from "@/lib/safe-next";
 import { Button, ButtonLink } from "@/ui/button";
 import { Divider } from "@/ui/card";
 import { Icon } from "@/ui/icon";
@@ -35,7 +36,7 @@ export default async function AlertPage({
   if (!z.uuid().safeParse(alertId).success) notFound();
 
   const session = await getAuth().api.getSession({ headers: await headers() });
-  if (!session) notFound();
+  if (!session) redirect(signInTo(`/trips/${tripId}/alerts/${alertId}`));
 
   const result = await interventionCard(alertId, session.user.id);
   if (!result.ok || result.card.tripId !== tripId) notFound();

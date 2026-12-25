@@ -142,17 +142,25 @@ export type Message = {
   subject: string;
   html: string;
   text: string;
+  /**
+   * Names this message, not this attempt: a retry sends the same key, and the
+   * provider delivers a key once. So nothing else in the message may change
+   * between attempts either.
+   */
+  key: string;
+  /** The page where these emails are switched off. */
+  unsubscribe: string;
 };
 
 export type Delivery =
   | { sent: true; id: string }
-  | { sent: false; error: string };
+  /** `retry` is whether the same message could still get through later. */
+  | { sent: false; error: string; retry: boolean };
 
 /**
  * The second port. `src/infra/resend.ts` is the only implementation, and it
- * reports a refusal rather than throwing: a provider that is down must cost the
- * traveller their email, never their briefing — the in-app one is already
- * written by the time this is called.
+ * reports a refusal rather than throwing, because what to do about one depends
+ * on `retry` and is the use case's to decide.
  */
 export type Mailer = (message: Message) => Promise<Delivery>;
 
@@ -468,6 +476,49 @@ export function composeBriefing(
   };
 }
 
+/** What the watch has not covered, which every briefing has to own up to. */
+export type Coverage = {
+  /** Stops in the lookahead with a match the judge has not settled. */
+  unresolved?: number;
+  /**
+   * Whether the weather over this trip was had, and matched, recently
+   * (`recentlyChecked`). Required, so nobody can forget to ask and get green.
+   */
+  checked: boolean;
+};
+
+/** The line that says so, or null when everything has been looked at. */
+function uncheckedLine(
+  { unresolved = 0, checked }: Coverage,
+  consequence: string,
+): BriefingLine | null {
+  if (unresolved === 0 && checked) return null;
+  const gap =
+    unresolved === 0
+      ? "The forecast for your route hasn't been checked in the last few hours"
+      : unresolved === 1
+        ? "The watch flagged one stop that hasn't been assessed yet"
+        : `The watch flagged ${unresolved} stops that haven't been assessed yet`;
+  return {
+    matchIds: [],
+    kind: "Watch",
+    tone: "agent",
+    title: "Not everything is checked yet",
+    detail: `${gap}, so ${consequence}.`,
+    evidence: [],
+  };
+}
+
+/**
+ * A briefing with news in it, saying as well what has not been looked at. Last,
+ * because what was found comes first; there, because three findings read as
+ * the whole list unless something says they are not.
+ */
+export function withCoverage(briefing: Briefing, coverage: Coverage): Briefing {
+  const line = uncheckedLine(coverage, "there may be more to say");
+  return line ? { ...briefing, lines: [...briefing.lines, line] } : briefing;
+}
+
 /**
  * The briefing for a day with nothing on it, built without a model call.
  *
@@ -483,46 +534,32 @@ export function composeBriefing(
  * "Found nothing" is only true when nothing is waiting on the judge. A stop
  * the detector matched but the judge has not ruled on — the queue is behind,
  * the model's quota is spent, or its answer was refused — is not an all-clear,
- * and green is the one colour that must never be spent on a guess. Those
- * mornings say plainly that not everything has been checked.
+ * and green is the one colour that must never be spent on a guess. Nor is it
+ * true when the forecast could not be had or was never matched, which finds
+ * nothing for a different reason. Those mornings say plainly that not
+ * everything has been checked.
  */
 export function quietBriefing(
-  input: Omit<ComposeInput, "items"> & {
-    /** Stops in the lookahead with a match the judge has not settled. */
-    unresolved?: number;
-  },
+  input: Omit<ComposeInput, "items"> & Coverage,
 ): Briefing {
   const sources = WATCHED_SOURCES.length;
-  const unresolved = input.unresolved ?? 0;
   return {
     tripId: input.tripId,
     day: input.day,
     quiet: true,
     greeting: dayShape(input.day),
     lines: [
-      unresolved > 0
-        ? {
-            matchIds: [],
-            kind: "Watch",
-            tone: "agent",
-            title: "Not everything is checked yet",
-            detail:
-              unresolved === 1
-                ? "The watch flagged one stop that hasn't been assessed yet, so this isn't an all-clear."
-                : `The watch flagged ${unresolved} stops that haven't been assessed yet, so this isn't an all-clear.`,
-            evidence: [],
-          }
-        : {
-            matchIds: [],
-            kind: "All clear",
-            tone: "ok",
-            title: "Nothing to report",
-            detail:
-              sources === 1
-                ? "One source watched overnight and found nothing on your route."
-                : `${sources} sources watched overnight and found nothing on your route.`,
-            evidence: [],
-          },
+      uncheckedLine(input, "this isn't an all-clear") ?? {
+        matchIds: [],
+        kind: "All clear",
+        tone: "ok",
+        title: "Nothing to report",
+        detail:
+          sources === 1
+            ? "One source watched overnight and found nothing on your route."
+            : `${sources} sources watched overnight and found nothing on your route.`,
+        evidence: [],
+      },
     ],
     change: null,
     matchIds: [],

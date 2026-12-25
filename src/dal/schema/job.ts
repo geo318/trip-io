@@ -15,6 +15,9 @@ export const job = pgTable(
     id: id(),
     kind: text("kind").notNull(),
     payload: jsonb("payload").notNull(),
+    // When it was posted. `run_after` cannot say how long a job has waited: a
+    // retry moves it forward, and a job posted to go first has one in 1970.
+    createdAt: tstz("created_at"),
     runAfter: tstz("run_after"),
     attempts: integer("attempts").notNull().default(0),
     lockedAt: timestamp("locked_at", { withTimezone: true }),
@@ -23,10 +26,12 @@ export const job = pgTable(
     error: text("error"),
   },
   (t) => [
-    // The drain handler runs every minute and claims only unlocked, incomplete
-    // jobs; a partial index keeps that scan off the completed-job backlog.
+    // The drain claims unfinished jobs in the order they fall due; a partial
+    // index keeps that scan off the completed-job backlog. It covers locked rows
+    // too, because the claim also takes jobs whose lock has expired and Postgres
+    // only uses a partial index when the query implies its condition.
     index("job_claimable_idx")
       .on(t.runAfter)
-      .where(sql`${t.lockedAt} is null and ${t.completedAt} is null`),
+      .where(sql`${t.completedAt} is null`),
   ],
 );

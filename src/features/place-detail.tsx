@@ -102,7 +102,13 @@ function SignInForVoices() {
   );
 }
 
-function Body({ placeId, signedIn }: { placeId: string; signedIn: boolean }) {
+function Body({
+  placeId,
+  signedIn,
+}: {
+  placeId: string;
+  signedIn: boolean | null;
+}) {
   const [place, setPlace] = useState<Detail | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -146,9 +152,9 @@ function Body({ placeId, signedIn }: { placeId: string; signedIn: boolean }) {
       <Contacts place={place} />
       {signedIn ? (
         <PlaceVoices placeId={place.id} name={place.name} />
-      ) : (
+      ) : signedIn === false ? (
         <SignInForVoices />
-      )}
+      ) : null}
       <ListedOn listings={place.listings} />
     </>
   );
@@ -160,7 +166,8 @@ export function PlaceDetail({
   onClose,
 }: {
   placeId: string;
-  signedIn: boolean;
+  /** Null while it is not known. */
+  signedIn: boolean | null;
   onClose: () => void;
 }) {
   return (

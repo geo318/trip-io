@@ -64,6 +64,13 @@ export function menuLinks(tripId: string | undefined, who: Who): MenuLink[] {
   return links;
 }
 
+/**
+ * Only someone who can sign in again. A guest has nothing to sign in with, so
+ * signing out would lose every trip they planned: they are offered an account
+ * to keep them in instead (`menuLinks`).
+ */
+export const canSignOut = (who: Who): boolean => who.kind === "member";
+
 /** The line at the head of the menu. */
 export function whoLine(who: Who): { title: string; detail: string } | null {
   switch (who.kind) {

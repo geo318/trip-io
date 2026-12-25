@@ -9,6 +9,7 @@ import { RadioRow, Toggle } from "@/ui/control";
 import { Icon } from "@/ui/icon";
 import { Num } from "@/ui/text";
 import { ThemeSegmented } from "@/ui/theme";
+import { attempt, UNREACHED } from "./attempt";
 
 // A trip's watch, as the traveller sets it. Every control saves as it changes
 // — there is no Save button to forget — and the page is read again after, so
@@ -76,10 +77,16 @@ export function WatchSettingsForm({
     setSettings(next);
     start(async () => {
       setError(null);
-      const res = await apiClient.api.trips[":id"].watch.$patch({
-        param: { id: tripId },
-        json: patch as never,
-      });
+      const res = await attempt(() =>
+        apiClient.api.trips[":id"].watch.$patch({
+          param: { id: tripId },
+          json: patch as never,
+        }),
+      );
+      if (!res) {
+        setSettings(settings);
+        return setError(UNREACHED);
+      }
       if (!res.ok) {
         setSettings(settings);
         setError("That setting didn’t save. Try again in a moment.");
@@ -200,7 +207,13 @@ export function WatchSettingsForm({
           </div>
           <Divider />
           <div className="flex items-center gap-3 px-3.5 py-2.5">
-            <span className="flex-1 text-small font-medium">Email</span>
+            <div className="flex-1">
+              <div className="text-small font-medium">Email</div>
+              <div className="text-mini text-ink-faint">
+                Only to a confirmed address, which for now means signing in with
+                Google
+              </div>
+            </div>
             <Toggle
               label="Email"
               on={settings.channels.includes("email")}

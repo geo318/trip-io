@@ -8,6 +8,7 @@ import {
 import { placeFacts } from "../dal/places.ts";
 import { loadWatch, pushLedger } from "../dal/watches.ts";
 import type { PlaceTier } from "../domain/catalogue/tier.ts";
+import { DUE_FIRST } from "../domain/queue.ts";
 import type { EventKind } from "../domain/watch/event.ts";
 import {
   type Judge,
@@ -183,10 +184,10 @@ export async function judgeMatch(
   });
 
   if (routing.route === "interrupt") {
-    // Posted at the epoch so it sorts ahead of everything the drain has not
+    // Posted as due first so it sorts ahead of everything the drain has not
     // reached yet: an interrupt passed a two-hour test to get here, and waiting
     // behind a backlog of judge calls would spend that time for nothing.
-    await enqueue(INTERRUPT_JOB, { matchId }, new Date(0));
+    await enqueue(INTERRUPT_JOB, { matchId }, DUE_FIRST);
   }
 
   return {

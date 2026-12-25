@@ -9,6 +9,8 @@ import {
   UndoButton,
 } from "@/features/trip-actions";
 import { dayHref } from "@/features/trip-links";
+import { CalmEyebrow, CalmMark } from "@/features/watch-calm";
+import { WatchPassCard } from "@/features/watch-pass";
 import { ButtonLink } from "@/ui/button";
 import { Divider, Panel } from "@/ui/card";
 import { Icon } from "@/ui/icon";
@@ -96,14 +98,15 @@ function MobileApplied({
 /** One line until opened: the card floats over the map, which is what is wanted. */
 function MobileCalm({ view }: { view: OverviewView }) {
   return (
-    <Panel accent="ok" className="overflow-hidden">
+    <Panel
+      accent={view.trip.watched ? "ok" : "none"}
+      className="overflow-hidden"
+    >
       <details className="group">
         <summary className="flex cursor-pointer list-none items-center gap-2.5 px-3.5 py-3 marker:hidden [&::-webkit-details-marker]:hidden">
-          <span className="flex size-[26px] shrink-0 items-center justify-center rounded-full bg-ok-tint text-ok">
-            <Icon name="check" size={14} strokeWidth={2.2} />
-          </span>
+          <CalmMark watched={view.trip.watched} />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <Eyebrow tone="ok">Nothing needs your attention</Eyebrow>
+            <CalmEyebrow watched={view.trip.watched} />
             <Title className="truncate text-[15px]">{view.calmHeadline}</Title>
           </div>
           <Icon
@@ -134,17 +137,14 @@ export function ActiveTripMobile({ view }: { view: OverviewView }) {
 
   return (
     <div className="lg:hidden">
-      <MobileHeader
-        trip={trip}
-        day={day.route}
-        watch={view.forcePaused ? "paused" : "watching"}
-      />
+      <MobileHeader trip={trip} day={day.route} paused={view.forcePaused} />
 
       <SheetStage
         floating={
           <ConnectionSwitch
             sources={view.pausedSources}
             forceOffline={view.forcePaused}
+            watched={trip.watched}
           >
             {state === "advisory" && view.advisory ? (
               <MobileAdvisory advisory={view.advisory} />
@@ -152,7 +152,16 @@ export function ActiveTripMobile({ view }: { view: OverviewView }) {
             {state === "applied" && view.applied ? (
               <MobileApplied applied={view.applied} />
             ) : null}
-            {state === "calm" ? <MobileCalm view={view} /> : null}
+            {state === "calm" && view.offer ? (
+              <WatchPassCard
+                tripId={trip.id}
+                offer={view.offer}
+                className="shadow-panel"
+              />
+            ) : null}
+            {state === "calm" && !view.offer ? (
+              <MobileCalm view={view} />
+            ) : null}
           </ConnectionSwitch>
         }
       >

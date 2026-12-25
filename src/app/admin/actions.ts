@@ -1,7 +1,8 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { adminLoginLimits, withinLimits } from "@/bll/limits.ts";
 import {
   ADMIN_COOKIE,
   ADMIN_SESSION_SECONDS,
@@ -14,7 +15,7 @@ import { adminConfig } from "./config";
 /** `username` is handed back so a wrong guess does not empty the field. */
 export type LoginState = { error: string; username?: string } | undefined;
 
-/** A wrong guess costs a second, which is all the brute-force defence a form without a store gets. */
+/** A wrong guess costs a second, on top of the few guesses an address gets (src/bll/limits.ts). */
 const WRONG_GUESS_MS = 1_000;
 
 export async function login(
@@ -26,7 +27,14 @@ export async function login(
 
   const username = String(form.get("username") ?? "");
   const password = String(form.get("password") ?? "");
+  // Vercel sets this header itself, so a caller cannot choose what it says.
+  const address = (await headers()).get("x-real-ip") ?? "unknown";
+  if (!(await withinLimits(adminLoginLimits(address), new Date()))) {
+    console.warn(`admin login: too many attempts from ${address}`);
+    return { error: "Too many attempts. Try again in 15 minutes.", username };
+  }
   if (!checkCredentials(config, username, password)) {
+    console.warn(`admin login: wrong credentials from ${address}`);
     await new Promise((r) => setTimeout(r, WRONG_GUESS_MS));
     return { error: "Wrong username or password.", username };
   }

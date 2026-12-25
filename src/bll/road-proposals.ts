@@ -1,10 +1,10 @@
-import { enqueue } from "../dal/jobs.ts";
+import { recordCheck } from "../dal/checks.ts";
 import {
   insertProposal,
   markNotified,
   unnotifiedProposals,
 } from "../dal/road-reports.ts";
-import { loadItem, markItem, storeItems } from "../dal/source-items.ts";
+import { loadItem, markItem, storeAndQueue } from "../dal/source-items.ts";
 import { describeStored } from "../domain/watch/road.ts";
 import {
   NOTICE_REPORTER_NAME,
@@ -28,36 +28,51 @@ import { readRoadNotice } from "../infra/openai-road.ts";
 export const ROAD_NOTICE_JOB = "road-notice";
 export const NOTICE_SOURCE = "georoad";
 
-export type SenseRoadsReport = { fetched: number; queued: number };
+export type SenseRoadsReport = {
+  fetched: number;
+  queued: number;
+  failed: number;
+  error?: string;
+};
 
-/** Fetch the newest page and queue a read of each notice not seen before. */
+/**
+ * Fetch the newest page and queue a read of each notice not seen before. The
+ * department's site being down is reported, as a news outlet's is, rather than
+ * thrown: it is an ordinary hour, and the next one asks again.
+ */
 export async function senseRoadNotices(
   deps: { fetch?: (pages: number) => Promise<RoadNotice[]> } = {},
 ): Promise<SenseRoadsReport> {
-  const notices = await (deps.fetch ?? fetchNotices)(1);
-  const byUrl = new Map(notices.map((n) => [noticeUrl(n), n]));
-  const ids = await storeItems(
+  let notices: RoadNotice[];
+  try {
+    notices = await (deps.fetch ?? fetchNotices)(1);
+  } catch (error) {
+    return {
+      fetched: 0,
+      queued: 0,
+      failed: 1,
+      error: (error as Error).message,
+    };
+  }
+  const queued = await storeAndQueue(
     NOTICE_SOURCE,
     "ka",
+    ROAD_NOTICE_JOB,
     notices.map((n) => ({
       url: noticeUrl(n),
       text: noticeText(n),
       publishedAt: n.publishedAt,
+      // The department's status is not in the stored text; it travels with the
+      // job.
+      payload: {
+        noticeId: n.id,
+        status: n.status,
+        publishedAt: n.publishedAt,
+      },
     })),
   );
-  for (const itemId of ids) {
-    const item = await loadItem(itemId);
-    const notice = item ? byUrl.get(item.url) : undefined;
-    if (!notice) continue;
-    // The department's status is not in the stored text; it travels with the job.
-    await enqueue(ROAD_NOTICE_JOB, {
-      itemId,
-      noticeId: notice.id,
-      status: notice.status,
-      publishedAt: notice.publishedAt,
-    });
-  }
-  return { fetched: notices.length, queued: ids.length };
+  await recordCheck(NOTICE_SOURCE, new Date().toISOString());
+  return { fetched: notices.length, queued, failed: 0 };
 }
 
 export type ProposeDeps = {

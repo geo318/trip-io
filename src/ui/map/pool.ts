@@ -119,7 +119,7 @@ export function borrow(
   failed: (error: unknown) => void,
 ): () => void {
   let cancelled = false;
-  loadMapbox(token).then((mapbox) => {
+  const serve = (mapbox: Mapbox) => {
     if (cancelled) return;
     const scheme = currentScheme();
     const kind = getMapStyle();
@@ -135,7 +135,14 @@ export function borrow(
       }
     }
     ready(reused ?? build(mapbox, slot, kind, scheme));
-  }, failed);
+  };
+  // Building can fail after the library has loaded: a browser without WebGL
+  // throws from `new Map`. That is a map that could not be had, all the same.
+  loadMapbox(token)
+    .then(serve)
+    .catch((error) => {
+      if (!cancelled) failed(error);
+    });
   return () => {
     cancelled = true;
   };

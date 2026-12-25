@@ -91,6 +91,18 @@ export function BarShell({
   );
 }
 
+/** Whether this trip is watched. Outside a trip there is nothing to say it of. */
+export function TripWatchChip({ trip }: { trip: Trip }) {
+  return trip.watched ? (
+    <WatchChip
+      state="watching"
+      label={`Watching · ${trip.sourceCount} sources`}
+    />
+  ) : (
+    <WatchChip state="paused" label="Not watched" />
+  );
+}
+
 /**
  * The desktop bar. When a trip is open it carries the trip's identity and the
  * view switcher; everywhere else it is the product's own navigation.
@@ -99,13 +111,11 @@ export function TopBar({
   trip,
   tabs,
   active,
-  watch = "watching",
   transparent = false,
 }: {
   trip?: Trip;
   tabs?: NavItem[];
   active?: string;
-  watch?: "watching" | "paused" | "none";
   transparent?: boolean;
 }) {
   return (
@@ -149,17 +159,7 @@ export function TopBar({
       {tabs ? <PillNav items={tabs} active={active ?? ""} /> : null}
       <div className="flex-1" />
 
-      {watch === "watching" ? (
-        <WatchChip
-          state="watching"
-          label={
-            trip
-              ? `Watching · ${trip.sourceCount} sources`
-              : "Watch layer active"
-          }
-        />
-      ) : null}
-      {watch === "paused" ? <WatchChip state="paused" label="Paused" /> : null}
+      {trip ? <TripWatchChip trip={trip} /> : null}
       <ThemeToggle />
       <AccountButton tripId={trip?.id} />
     </BarShell>
@@ -170,11 +170,11 @@ export function TopBar({
 export function MobileHeader({
   trip,
   day,
-  watch = "watching",
+  paused = false,
 }: {
   trip: Trip;
   day: string;
-  watch?: "watching" | "paused";
+  paused?: boolean;
 }) {
   return (
     <div className="absolute inset-x-3 top-13 z-20 flex h-12 items-center gap-2.5 rounded-[13px] border border-hairline-strong bg-surface px-3 shadow-panel lg:hidden">
@@ -185,7 +185,7 @@ export function MobileHeader({
         </div>
         <Eyebrow>{day}</Eyebrow>
       </div>
-      {watch === "watching" ? (
+      {trip.watched && !paused ? (
         <div className="flex items-center gap-1.5">
           <span className="size-1.5 animate-breathe rounded-full bg-ok" />
           <span className="text-mini text-ink-faint">{trip.sourceCount}</span>
@@ -193,7 +193,7 @@ export function MobileHeader({
       ) : (
         <Chip size="sm">
           <span className="size-1.5 rounded-full bg-ink-faint" />
-          Paused
+          {paused ? "Paused" : "Not watched"}
         </Chip>
       )}
     </div>

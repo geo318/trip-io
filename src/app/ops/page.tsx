@@ -61,6 +61,7 @@ export default async function OpsPage() {
       <Header dash={dash} />
       <KillRows dash={dash} />
       <Health dash={dash} />
+      <Queue dash={dash} />
       <Spend dash={dash} />
       <Radius dash={dash} />
       <section className="flex flex-col gap-4">
@@ -175,15 +176,17 @@ function KillRows({ dash }: { dash: Dashboard }) {
 function Tally({
   title,
   rows,
+  empty = "Nothing yet.",
 }: {
   title: string;
   rows: { label: string; n: number }[];
+  empty?: string;
 }) {
   return (
     <div>
       <h3 className="mb-1 text-sm font-medium">{title}</h3>
       {rows.length === 0 ? (
-        <p className="text-sm text-zinc-500">Nothing yet.</p>
+        <p className="text-sm text-zinc-500">{empty}</p>
       ) : (
         <table className="text-sm">
           <tbody>
@@ -256,6 +259,60 @@ function Health({ dash }: { dash: Dashboard }) {
         <Tally title="Why verdicts were refused" rows={health.rejections} />
         <Tally title="How trips were generated" rows={health.generation} />
       </div>
+    </section>
+  );
+}
+
+function Queue({ dash }: { dash: Dashboard }) {
+  const { kinds, emailFailures } = dash.queue;
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="text-lg font-semibold">The queue</h2>
+      <div className="overflow-x-auto">
+        <table className="text-sm">
+          <thead>
+            <tr>
+              {[
+                "Job",
+                "Waiting",
+                "Due now",
+                "Oldest due, posted",
+                "Given up on, last 7 days",
+              ].map((h) => (
+                <th key={h} className={th}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {kinds.map((k) => (
+              <tr key={k.kind}>
+                <td className={td}>{k.kind}</td>
+                <td className={`${td} tabular-nums`}>{number(k.waiting)}</td>
+                <td className={`${td} tabular-nums`}>{number(k.due)}</td>
+                <td className={`${td} tabular-nums`}>
+                  {k.oldestDueAt === null ? "—" : tbilisi(k.oldestDueAt)}
+                </td>
+                <td className={`${td} tabular-nums`}>{number(k.dead)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {kinds.length === 0 && (
+          <p className="text-sm text-zinc-500">
+            Nothing waiting, and nothing given up on in the last 7 days.
+          </p>
+        )}
+      </div>
+      <Tally
+        title="Briefing emails not sent, last 7 days"
+        rows={emailFailures.map((f) => ({
+          label: `${f.error} (last ${tbilisi(f.lastAt)})`,
+          n: f.n,
+        }))}
+        empty="None."
+      />
     </section>
   );
 }

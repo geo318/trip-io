@@ -43,6 +43,8 @@ export type BriefingView = {
   dayHref: string;
   sourceCount: number;
   watchTone: Tone;
+  /** False for a trip nobody watches: it has no sources to count. */
+  watched?: boolean;
 };
 
 export function BriefingScreen({ view }: { view: BriefingView }) {
@@ -54,11 +56,18 @@ export function BriefingScreen({ view }: { view: BriefingView }) {
       </div>
 
       <div className="absolute inset-x-4 top-14 z-20 flex items-center gap-2.5">
-        <Chip tone={view.watchTone} floating>
-          <Dot tone={view.watchTone} breathe />
-          Watching · {view.sourceCount}{" "}
-          {view.sourceCount === 1 ? "source" : "sources"}
-        </Chip>
+        {view.watched === false ? (
+          <Chip floating>
+            <Dot tone="idle" />
+            Not watched
+          </Chip>
+        ) : (
+          <Chip tone={view.watchTone} floating>
+            <Dot tone={view.watchTone} breathe />
+            Watching · {view.sourceCount}{" "}
+            {view.sourceCount === 1 ? "source" : "sources"}
+          </Chip>
+        )}
         <div className="flex-1" />
         <AccountButton floating tripId={view.tripId} />
       </div>

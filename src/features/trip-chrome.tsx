@@ -1,12 +1,12 @@
 import { Suspense } from "react";
 import type { Trip } from "@/data/trip";
-import { Chip, WatchChip } from "@/ui/chip";
+import { Chip } from "@/ui/chip";
 import { cx } from "@/ui/cx";
 import { BottomNav, PillNav, tripTabsShell } from "@/ui/nav";
 import { Title } from "@/ui/text";
 import { ThemeToggle } from "@/ui/theme";
 import { AccountTabFace } from "./account-menu";
-import { AccountButton, BarShell, Brand } from "./chrome";
+import { AccountButton, BarShell, Brand, TripWatchChip } from "./chrome";
 import { TripTabs } from "./trip-tabs";
 
 // What every screen of a trip shares: the desktop bar with the trip's name and
@@ -50,10 +50,7 @@ function BarBody({ trip }: { trip: Trip | null }) {
       <div className="flex-1" />
 
       {trip ? (
-        <WatchChip
-          state="watching"
-          label={`Watching · ${trip.sourceCount} sources`}
-        />
+        <TripWatchChip trip={trip} />
       ) : (
         <div className="h-[26px] w-[150px] animate-breathe rounded-full bg-track" />
       )}
@@ -84,11 +81,15 @@ async function Bars({
   load,
   part,
 }: {
-  load: () => Promise<Trip>;
+  load: () => Promise<Trip | null>;
   part: "top" | "bottom";
 }) {
   const trip = await load();
-  return part === "top" ? <BarBody trip={trip} /> : <TabBar tripId={trip.id} />;
+  return part === "top" ? (
+    <BarBody trip={trip} />
+  ) : (
+    <TabBar tripId={trip?.id ?? null} />
+  );
 }
 
 export function TripChrome({
@@ -96,8 +97,11 @@ export function TripChrome({
   children,
   className,
 }: {
-  /** The trip, as the header shows it: read inside the bars' own boundary. */
-  load: () => Promise<Trip>;
+  /**
+   * The trip, as the header shows it: read inside the bars' own boundary. Null
+   * while its screen is sending a signed-out visitor to sign in.
+   */
+  load: () => Promise<Trip | null>;
   children: React.ReactNode;
   className?: string;
 }) {

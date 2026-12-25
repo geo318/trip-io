@@ -33,16 +33,24 @@ export const MODEL = "gpt-5.4-mini";
  */
 export type Effort = "low" | "medium" | "high";
 
+/** How long one attempt may take, and how many more are made after it fails. */
+export type CallLimits = { timeout: number; maxRetries: number };
+
 /**
  * The SDK retries 408, 409, 429 and 5xx itself with exponential backoff, and
- * honours the server's `retry-after`. Three retries and a 90s ceiling per
- * attempt keep one call well inside the drain's 240s budget; callers with a
- * queue behind them (the judge, via `job`) still get its backoff once these
- * are spent, and callers that do not (trip generation, inside a request) get
- * their only second chances here.
+ * honours the server's `retry-after`. These are for calls made inside a request
+ * (trip generation, a question about a trip), which get their only second
+ * chances here.
  */
-const MAX_RETRIES = 3;
-const TIMEOUT_MS = 90_000;
+const DEFAULT_LIMITS: CallLimits = { timeout: 90_000, maxRetries: 3 };
+
+/**
+ * For calls made from a job. The defaults add up to six minutes, longer than
+ * the function the drain runs in, and a function killed mid-call takes its whole
+ * batch with it. A job needs none of that patience: the queue tries again in a
+ * few minutes, which is a better answer to an outage than waiting inside one.
+ */
+export const QUEUED_CALL: CallLimits = { timeout: 45_000, maxRetries: 1 };
 
 let client: OpenAI | undefined;
 
@@ -51,8 +59,7 @@ export function openai(): OpenAI {
   if (!apiKey) throw new Error("OPENAI_API_KEY is not set");
   client ??= new OpenAI({
     apiKey,
-    maxRetries: MAX_RETRIES,
-    timeout: TIMEOUT_MS,
+    ...DEFAULT_LIMITS,
   });
   return client;
 }
@@ -70,6 +77,8 @@ export type JsonCall = {
   /** From `zodTextFormat`: a strict JSON Schema the decoder is held to. */
   format: ResponseFormatTextJSONSchemaConfig;
   effort: Effort;
+  /** Left out, the client's own. Jobs pass `QUEUED_CALL`. */
+  limits?: CallLimits;
 };
 
 /** One call as it was made and answered, for whoever is watching. */
@@ -116,14 +125,17 @@ export async function generateJson(call: JsonCall): Promise<unknown> {
   const started = Date.now();
   let response: Response | undefined;
   try {
-    response = await openai().responses.create({
-      model: MODEL,
-      instructions: call.instructions,
-      input: call.input,
-      text: { format: call.format },
-      reasoning: { effort: call.effort },
-      store: false,
-    });
+    response = await openai().responses.create(
+      {
+        model: MODEL,
+        instructions: call.instructions,
+        input: call.input,
+        text: { format: call.format },
+        reasoning: { effort: call.effort },
+        store: false,
+      },
+      call.limits,
+    );
 
     if (response.status === "incomplete") {
       throw new Error(

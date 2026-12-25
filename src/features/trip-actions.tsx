@@ -9,6 +9,8 @@ import { cx } from "@/ui/cx";
 import { Dot } from "@/ui/dot";
 import { Icon } from "@/ui/icon";
 import { Eyebrow, Headline, Prose } from "@/ui/text";
+import { attempt, UNREACHED } from "./attempt";
+import { answerRefusal } from "./intervention-answer";
 
 // The trip screens' small actions. Each is one request; the page is then read
 // again from the server, because the truth is the patch log, not this
@@ -51,9 +53,12 @@ export function UndoButton({
         onClick={() =>
           start(async () => {
             setError(null);
-            const res = await apiClient.api.trips[":id"].undo.$post({
-              param: { id: tripId },
-            });
+            const res = await attempt(() =>
+              apiClient.api.trips[":id"].undo.$post({
+                param: { id: tripId },
+              }),
+            );
+            if (!res) return setError(UNREACHED);
             if (!res.ok)
               setError(await refusal(res, "Undo didn’t go through."));
             router.refresh();
@@ -72,21 +77,31 @@ export function UndoButton({
 export function KeepPlanAction({ interventionId }: { interventionId: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
 
   return (
-    <QuietAction
-      disabled={pending}
-      onClick={() =>
-        start(async () => {
-          await apiClient.api.interventions[":id"][":answer"].$post({
-            param: { id: interventionId, answer: "dismiss" },
-          });
-          router.refresh();
-        })
-      }
-    >
-      {pending ? "Keeping…" : "Keep current plan"}
-    </QuietAction>
+    <span className="inline-flex flex-col items-center gap-1">
+      <QuietAction
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            setError(null);
+            const res = await attempt(() =>
+              apiClient.api.interventions[":id"][":answer"].$post({
+                param: { id: interventionId, answer: "dismiss" },
+              }),
+            );
+            if (!res) return setError(UNREACHED);
+            if (!res.ok)
+              setError(answerRefusal(await res.json().catch(() => null)));
+            router.refresh();
+          })
+        }
+      >
+        {pending ? "Keeping…" : "Keep current plan"}
+      </QuietAction>
+      {error ? <span className="text-mini text-alert">{error}</span> : null}
+    </span>
   );
 }
 
@@ -109,11 +124,14 @@ export function useOnline(): boolean {
 /** The watch layer, paused: what it can no longer see, and since when. */
 function PausedPanel({
   since,
+  watched,
   sources,
   onDismiss,
   className,
 }: {
   since: string;
+  /** A trip nobody watches has no watch to pause: only the connection is gone. */
+  watched: boolean;
   sources: { name: string; seen: string }[];
   onDismiss: () => void;
   className?: string;
@@ -123,15 +141,17 @@ function PausedPanel({
       <div className="flex flex-col gap-3 px-4 pb-3.5 pt-[18px]">
         <div className="flex items-center gap-2.5">
           <Icon name="offline" size={17} className="text-ink-faint" />
-          <Eyebrow>Watch layer paused</Eyebrow>
+          <Eyebrow>{watched ? "Watch layer paused" : "Offline"}</Eyebrow>
         </div>
         <Headline className="text-[20px]">
-          I stopped watching at {since}
+          {watched
+            ? `I stopped watching at ${since}`
+            : `No connection since ${since}`}
         </Headline>
         <Prose>
-          No connection. Your itinerary is all here, but I cannot see weather,
-          roads or transport until you are back online — so treat everything
-          below as last known, not current.
+          {watched
+            ? "No connection. Your itinerary is all here, but I cannot see weather, roads or transport until you are back online — so treat everything below as last known, not current."
+            : "Your itinerary is all here, as it was when this page loaded."}
         </Prose>
         <div className="flex gap-2.5">
           <Button
@@ -147,8 +167,13 @@ function PausedPanel({
           </Button>
         </div>
       </div>
-      <Divider />
-      <div className="flex flex-col px-4 pb-3.5 pt-3">
+      {sources.length > 0 ? <Divider /> : null}
+      <div
+        className={cx(
+          "flex flex-col px-4",
+          sources.length > 0 && "pb-3.5 pt-3",
+        )}
+      >
         {sources.map(({ name, seen }, i) => (
           <div
             key={name}
@@ -176,12 +201,14 @@ export function ConnectionSwitch({
   children,
   sources,
   forceOffline = false,
+  watched = true,
   className,
 }: {
   children: React.ReactNode;
   sources: { name: string; seen: string }[];
   /** The reference render's `?state=paused`, without going offline. */
   forceOffline?: boolean;
+  watched?: boolean;
   className?: string;
 }) {
   const isOnline = useOnline() && !forceOffline;
@@ -208,6 +235,7 @@ export function ConnectionSwitch({
   return (
     <PausedPanel
       since={since}
+      watched={watched}
       sources={sources}
       onDismiss={() => setDismissed(true)}
       className={className}
@@ -236,22 +264,25 @@ export function AddDayButton({
         onClick={() =>
           start(async () => {
             setError(null);
-            const res = await apiClient.api.trips[":id"].patches.$post({
-              param: { id: tripId },
-              json: {
-                parentId: head,
-                intent: "Added a day at the end",
-                ops: [
-                  {
-                    op: "replace",
-                    path: "/trip/endsAt",
-                    value: new Date(
-                      Date.parse(endsAt) + 86_400_000,
-                    ).toISOString(),
-                  },
-                ],
-              },
-            });
+            const res = await attempt(() =>
+              apiClient.api.trips[":id"].patches.$post({
+                param: { id: tripId },
+                json: {
+                  parentId: head,
+                  intent: "Added a day at the end",
+                  ops: [
+                    {
+                      op: "replace",
+                      path: "/trip/endsAt",
+                      value: new Date(
+                        Date.parse(endsAt) + 86_400_000,
+                      ).toISOString(),
+                    },
+                  ],
+                },
+              }),
+            );
+            if (!res) return setError(UNREACHED);
             if (!res.ok) setError(await refusal(res, "Couldn’t add a day."));
             router.refresh();
           })
@@ -285,10 +316,13 @@ export function RestoreButton({
         onClick={() =>
           start(async () => {
             setError(null);
-            const res = await apiClient.api.trips[":id"].restore.$post({
-              param: { id: tripId },
-              json: { patchId },
-            });
+            const res = await attempt(() =>
+              apiClient.api.trips[":id"].restore.$post({
+                param: { id: tripId },
+                json: { patchId },
+              }),
+            );
+            if (!res) return setError(UNREACHED);
             if (!res.ok) setError(await refusal(res, "Couldn’t restore that."));
             router.refresh();
           })
@@ -329,14 +363,17 @@ export function RemoveStopButton({
         onClick={() =>
           start(async () => {
             setError(null);
-            const res = await apiClient.api.trips[":id"].patches.$post({
-              param: { id: tripId },
-              json: {
-                parentId: head,
-                intent: `Removed ${title}`,
-                ops: [{ op: "remove", path: `/nodes/${nodeId}` }],
-              },
-            });
+            const res = await attempt(() =>
+              apiClient.api.trips[":id"].patches.$post({
+                param: { id: tripId },
+                json: {
+                  parentId: head,
+                  intent: `Removed ${title}`,
+                  ops: [{ op: "remove", path: `/nodes/${nodeId}` }],
+                },
+              }),
+            );
+            if (!res) return setError(UNREACHED);
             if (res.ok) router.push(back);
             else setError(await refusal(res, "Couldn’t remove it."));
           })
@@ -372,13 +409,19 @@ export function PlanAgainButton({ tripId }: { tripId: string }) {
         e.preventDefault();
         start(async () => {
           setError(null);
-          const res = await apiClient.api.trips[":id"].duplicate.$post({
-            param: { id: tripId },
-            json: { startDate: date },
-          });
+          const res = await attempt(() =>
+            apiClient.api.trips[":id"].duplicate.$post({
+              param: { id: tripId },
+              json: { startDate: date },
+            }),
+          );
+          if (!res) return setError(UNREACHED);
           if (res.ok) {
-            const { id } = (await res.json()) as { id: string };
-            router.push(`/trips/${id}/trip`);
+            const copy = await attempt(
+              async () => (await res.json()) as { id: string },
+            );
+            if (!copy) return setError(UNREACHED);
+            router.push(`/trips/${copy.id}/trip`);
           } else {
             setError(await refusal(res, "Couldn’t copy the trip."));
           }

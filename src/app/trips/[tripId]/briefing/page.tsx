@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { briefingPage } from "@/bll/briefing.ts";
 import { accessTrip } from "@/bll/trip-document.ts";
+import { offerFor } from "@/bll/watch-pass";
 import { getTrip } from "@/data/trip";
 import { BriefingScreen } from "@/features/briefing";
 import { BriefingOpened } from "@/features/briefing-opened";
 import { dayHref } from "@/features/trip-links";
 import { getAuth } from "@/infra/auth.ts";
+import { signInTo } from "@/lib/safe-next";
 import type { Tone } from "@/ui/cx";
 
 export const metadata: Metadata = { title: "Your briefing" };
@@ -88,7 +90,7 @@ export default async function BriefingPage({
   }
 
   const session = await getAuth().api.getSession({ headers: await headers() });
-  if (!session) notFound();
+  if (!session) redirect(signInTo(`/trips/${tripId}/briefing`));
 
   const access = await accessTrip(tripId, session.user.id);
   if (!access.ok) notFound();
@@ -99,27 +101,34 @@ export default async function BriefingPage({
   // better than a 404 on a page the traveller was told to expect — and it is
   // not an all-clear, so it is not green: nothing has been checked yet.
   if (!page) {
+    // Only a watched trip gets one at all: do not promise it to another.
+    const offer = await offerFor(tripId, session.user.id);
+    const watched = offer.kind === "watched";
     return (
       <BriefingScreen
         view={{
           tripId,
-          eyebrow: "Watching",
+          eyebrow: watched ? "Watching" : "Not watched yet",
           heading: "Good morning",
-          prose: "Your first briefing arrives at 07:30, Tbilisi time.",
+          prose: watched
+            ? "Your first briefing arrives at 07:30, Tbilisi time."
+            : "Briefings come with the watch. Once this trip is watched, the first arrives at 07:30, Tbilisi time.",
           lines: [
             {
               key: "pending",
               tone: "agent",
               kind: "Watch",
               title: "No briefing yet",
-              detail:
-                "The first one is written at 07:30 on a morning with stops.",
+              detail: watched
+                ? "The first one is written at 07:30 on a morning with stops."
+                : "Nothing is checked for this trip until it is watched.",
             },
           ],
           change: null,
           dayHref: `/trips/${tripId}`,
           sourceCount: 1,
           watchTone: "ok",
+          watched,
         }}
       />
     );

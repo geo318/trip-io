@@ -10,7 +10,7 @@ const bar = (className: string) => (
 // cards of grey: what each includes is what depends on who is looking.
 export default function Loading() {
   return (
-    <SiteFrame tab="Profile" watch="none">
+    <SiteFrame tab="Profile">
       <PlansColumn>
         <div
           className="grid w-full animate-breathe gap-[18px] lg:grid-cols-2"

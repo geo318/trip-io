@@ -1,7 +1,7 @@
 import { zodTextFormat } from "openai/helpers/zod";
 import type { Briefer, BrieferInput } from "../domain/watch/briefing.ts";
 import { briefingDraft } from "../domain/watch/briefing.ts";
-import { generateJson } from "./openai.ts";
+import { generateJson, QUEUED_CALL } from "./openai.ts";
 
 // The second model call this product makes on a live trip, and the cheaper one:
 // once per trip-day with something to say, against once per matched pair for
@@ -75,4 +75,5 @@ export const briefWithOpenAI: Briefer = (input) =>
     // so all it does here is order and write. A refused draft still becomes
     // the fallback briefing with its reasons recorded, not a lost morning.
     effort: "low",
+    limits: QUEUED_CALL,
   });

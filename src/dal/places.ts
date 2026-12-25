@@ -157,14 +157,31 @@ const curatedColumns = (input: PlaceInput, reviewerId: string) => ({
   verifiedBy: reviewerId,
 });
 
-/** A reject or a skip: the log row alone, the place untouched. */
+/**
+ * A reject or a skip. A skip is the log row alone. A reject also takes the
+ * place out of the tiers a plan may use: "closed permanently" must not turn up
+ * in the next trip. scripts/catalogue/load.ts keeps it out on a reload.
+ */
 export async function recordDecision(
   placeId: string,
   decision: Exclude<ReviewInput["decision"], "curate">,
   reviewerId: string,
   note: string | undefined,
 ): Promise<void> {
-  await db.insert(placeReview).values({ placeId, decision, reviewerId, note });
+  const log = db
+    .insert(placeReview)
+    .values({ placeId, decision, reviewerId, note });
+  if (decision !== "reject") {
+    await log;
+    return;
+  }
+  await db.batch([
+    log,
+    db
+      .update(place)
+      .set({ tier: "raw" })
+      .where(sql`${place.id} = ${placeId} AND ${place.tier} = 'verified'`),
+  ]);
 }
 
 /**
@@ -676,7 +693,8 @@ export async function importSight(input: {
             ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326)::geography,
             'verified', ${input.source}, ${input.sourceId},
             ${JSON.stringify({ addedVia: "traveller-search" })}::jsonb, now())
-    ON CONFLICT (source, source_id) DO UPDATE SET name = EXCLUDED.name
+    ON CONFLICT (source, source_id) DO UPDATE SET
+      name = CASE WHEN place.tier = 'curated' THEN place.name ELSE EXCLUDED.name END
     RETURNING id
   `);
   return rows.rows[0].id as string;

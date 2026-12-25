@@ -5,7 +5,7 @@ import { sweepOutcomes } from "@/bll/interventions.ts";
 import { runMatch } from "@/bll/match.ts";
 import { senseNews } from "@/bll/news.ts";
 import { senseRoadNotices } from "@/bll/road-proposals.ts";
-import { senseWeather } from "@/bll/sense.ts";
+import { everyRegionFailed, senseWeather } from "@/bll/sense.ts";
 import { scheduleListingRefresh } from "@/bll/tripadvisor-listings.ts";
 import { requireCronSecret } from "../cron.ts";
 import { announceProposals } from "../telegram/proposals.ts";
@@ -27,8 +27,12 @@ import { remindOperators } from "../telegram/reminder.ts";
 export const cron = new Hono()
   .use(requireCronSecret)
 
-  // 0 * * * * — hourly, one forecast per region with a live trip.
-  .get("/sense-weather", async (c) => c.json(await senseWeather()))
+  // 0 * * * * — hourly, one forecast per region with a live trip. An error when
+  // no region could be asked, so the run that called it goes red.
+  .get("/sense-weather", async (c) => {
+    const report = await senseWeather();
+    return c.json(report, everyRegionFailed(report) ? 502 : 200);
+  })
 
   // Detector #3: fetch the feeds, store what is new, queue a read of each. The
   // reading is a model call and happens in the drain.
@@ -37,7 +41,7 @@ export const cron = new Hono()
   // */5 * * * * — the spatiotemporal join, then the judge queue.
   .get("/match", async (c) => c.json(await runMatch()))
 
-  // * * * * * — claim, judge, stop at 240s, let the next minute continue.
+  // * * * * * — claim, judge, stop at 200s, let the next minute continue.
   .get("/drain", async (c) => c.json(await drain()))
 
   // 0 * * * * — silence past expiry becomes `ignored`. Written by the clock,

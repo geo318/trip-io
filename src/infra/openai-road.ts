@@ -2,7 +2,7 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { corridors } from "../domain/catalogue/corridors.ts";
 import type { NoticeStatus } from "../domain/watch/road-notice.ts";
-import { generateJson } from "./openai.ts";
+import { generateJson, QUEUED_CALL } from "./openai.ts";
 
 // The road spike's model call. It reads a Georgian notice from the Roads
 // Department and says which of the twelve corridors it concerns and how bad it
@@ -63,4 +63,5 @@ export const readRoadNotice = (input: {
     ],
     format: FORMAT,
     effort: "low",
+    limits: QUEUED_CALL,
   });

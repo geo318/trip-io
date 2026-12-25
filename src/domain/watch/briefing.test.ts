@@ -16,6 +16,7 @@ import {
   quietBriefing,
   readDraft,
   toneFor,
+  withCoverage,
 } from "./briefing.ts";
 import type { Verdict } from "./judge.ts";
 
@@ -258,6 +259,7 @@ describe("the quiet day", () => {
       tripId: "trip-1",
       day,
       now: new Date("2026-10-04T03:30:00Z"),
+      checked: true,
     });
     assert.equal(briefing.quiet, true);
     assert.equal(briefing.lines.length, 1);
@@ -273,6 +275,7 @@ describe("the quiet day", () => {
       tripId: "trip-1",
       day,
       now: new Date("2026-10-04T03:30:00Z"),
+      checked: true,
       unresolved: 2,
     });
     assert.equal(briefing.lines.length, 1);
@@ -280,6 +283,38 @@ describe("the quiet day", () => {
     assert.notEqual(briefing.lines[0].tone, "ok");
     assert.doesNotMatch(briefing.lines[0].detail, /found nothing/);
     assert.match(briefing.lines[0].detail, /2 stops/);
+  });
+
+  test("is not an all-clear when nobody could look", () => {
+    const briefing = quietBriefing({
+      tripId: "trip-1",
+      day,
+      now: new Date("2026-10-04T03:30:00Z"),
+      unresolved: 0,
+      checked: false,
+    });
+    assert.equal(briefing.lines.length, 1);
+    assert.equal(briefing.lines[0].title, "Not everything is checked yet");
+    assert.notEqual(briefing.lines[0].tone, "ok");
+    assert.doesNotMatch(briefing.lines[0].detail, /found nothing/);
+  });
+});
+
+describe("withCoverage", () => {
+  const written = composeBriefing(input([item()]), draft());
+
+  test("leaves a briefing alone when everything was looked at", () => {
+    assert.deepEqual(
+      withCoverage(written, { unresolved: 0, checked: true }),
+      written,
+    );
+  });
+
+  test("says after the news what has not been assessed", () => {
+    const { lines } = withCoverage(written, { unresolved: 1, checked: true });
+    assert.deepEqual(lines.slice(0, -1), written.lines);
+    assert.match(lines.at(-1)?.detail ?? "", /one stop/);
+    assert.deepEqual(lines.at(-1)?.matchIds, []);
   });
 });
 

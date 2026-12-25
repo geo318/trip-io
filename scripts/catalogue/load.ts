@@ -143,7 +143,12 @@ if (wants("places")) {
          name_ka = CASE WHEN place.tier = 'curated' THEN place.name_ka ELSE excluded.name_ka END,
          category = CASE WHEN place.tier = 'curated' THEN place.category ELSE excluded.category END,
          geom = CASE WHEN place.tier = 'curated' THEN place.geom ELSE excluded.geom END,
-         tier = CASE WHEN place.tier = 'curated' THEN place.tier ELSE excluded.tier END`,
+         tier = CASE
+           WHEN place.tier = 'curated' THEN place.tier
+           -- A curator said no: a new release does not put it back in plans.
+           WHEN (SELECT r.decision FROM place_review r WHERE r.place_id = place.id
+                 ORDER BY r.created_at DESC LIMIT 1) = 'reject' THEN 'raw'
+           ELSE excluded.tier END`,
       [JSON.stringify(batch)],
     ),
   );

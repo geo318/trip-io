@@ -1,4 +1,10 @@
 import { logger, schedules, task } from "@trigger.dev/sdk";
+import {
+  type CallStage,
+  drainingFully,
+  runPass,
+  type StageReports,
+} from "./run-stages.ts";
 
 // The watch pipeline's clock, and only the clock.
 //
@@ -65,44 +71,48 @@ const required = (name: string): string => {
   return value;
 };
 
-export type StageReports = Record<string, unknown>;
-
 /**
  * One pass of the pipeline. The handlers are a sequence, not three independent
  * jobs — sense writes the events match joins, match queues the jobs drain runs
  * — so they go in one task rather than three schedules. It also costs one of
- * the free tier's ten schedules instead of three.
+ * the free tier's ten schedules instead of three. A stage that fails does not
+ * stop the rest; the pass fails at the end (src/trigger/run-stages.ts).
  */
 async function runStages(
   stages: readonly string[] = STAGES,
+  wrap: (call: CallStage) => CallStage = (call) => call,
 ): Promise<StageReports> {
   const base = required("APP_URL").replace(/\/$/, "");
   const secret = required("CRON_SECRET");
 
-  const reports: StageReports = {};
-
-  for (const stage of stages) {
-    const response = await fetch(`${base}/api/cron/${stage}`, {
-      headers: { authorization: `Bearer ${secret}` },
-    });
-    const body = await response.json().catch(() => null);
-
-    if (!response.ok) {
-      // Thrown, not swallowed: a stage that fails silently for a week is how
-      // you discover the watch layer stopped watching from a traveller.
-      throw new Error(
-        `${stage} returned ${response.status}: ${JSON.stringify(body)}`,
-      );
-    }
-
-    reports[stage] = body;
+  return runPass(
+    stages,
+    wrap(async (stage) => {
+      const response = await fetch(`${base}/api/cron/${stage}`, {
+        headers: { authorization: `Bearer ${secret}` },
+      });
+      return {
+        ok: response.ok,
+        status: response.status,
+        body: await response.json().catch(() => null),
+      };
+    }),
     // In Phase 3 the logs are the product — nothing is delivered, so this run
     // history is how the system gets watched before it may speak.
-    logger.info(`cron/${stage}`, { body });
-  }
-
-  return reports;
+    (stage, body) => logger.info(`cron/${stage}`, { body }),
+  );
 }
+
+const MORNING_MAX_S = 600;
+
+/**
+ * The morning pass drains until every briefing is written, as far as its own
+ * time allows. Ten seconds short of the task's limit, so it ends by itself.
+ */
+const runMorning = () =>
+  runStages(MORNING, (call) =>
+    drainingFully(call, { limitMs: (MORNING_MAX_S - 10) * 1000 }),
+  );
 
 /**
  * The same pass, on demand. Useful from the dashboard when you want a cycle now
@@ -119,7 +129,7 @@ export const runWatchPipeline = task({
 export const watchPipeline = schedules.task({
   id: "watch-pipeline",
   cron: CRON,
-  // Generous: the drain gives itself 240s and the others are quick. This is a
+  // Generous: the drain gives itself 200s and the others are quick. This is a
   // ceiling for a hung request, not a budget anything plans against.
   maxDuration: 600,
   run: async () => runStages(),
@@ -137,8 +147,8 @@ export const watchPipeline = schedules.task({
 export const morningBriefing = schedules.task({
   id: "morning-briefing",
   cron: MORNING_CRON,
-  maxDuration: 600,
-  run: async () => runStages(MORNING),
+  maxDuration: MORNING_MAX_S,
+  run: runMorning,
 });
 
 /**
@@ -167,6 +177,6 @@ export const tripadvisorLists = schedules.task({
 /** The same pass on demand, for the mornings you want to read before they happen. */
 export const runMorningBriefing = task({
   id: "run-morning-briefing",
-  maxDuration: 600,
-  run: async () => runStages(MORNING),
+  maxDuration: MORNING_MAX_S,
+  run: runMorning,
 });

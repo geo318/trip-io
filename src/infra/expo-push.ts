@@ -18,6 +18,12 @@ const ENDPOINT = "https://exp.host/--/api/v2/push/send";
 /** Expo accepts at most this many messages per request. */
 const BATCH = 100;
 
+/**
+ * A push that has not been accepted by now is retried by the queue; without a
+ * limit, a hung request would hold the drain until the platform killed it.
+ */
+const TIMEOUT_MS = 10_000;
+
 /** What an Expo push token looks like; anything else is refused at registration. */
 export const EXPO_TOKEN = /^Expo(nent)?PushToken\[[A-Za-z0-9_-]+\]$/;
 
@@ -60,6 +66,7 @@ export const pushWithExpo: Pusher = async (
           priority: "high",
         })),
       ),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
 
     // The service itself failed. Thrown, because the job's backoff is the

@@ -159,8 +159,8 @@ export default function Agent() {
             />
           </Card>
           {alerts.length === 0 ? (
-            <Notice tone={data.watch ? "ok" : undefined}>
-              {data.watch
+            <Notice tone={data.watched ? "ok" : undefined}>
+              {data.watched
                 ? "Nothing yet. Most days I will have nothing to say; when I do, it is here."
                 : "Nothing is being watched on this trip yet."}
             </Notice>

@@ -7,7 +7,7 @@ import { Divider } from "@/ui/card";
 import { cx } from "@/ui/cx";
 import { Icon } from "@/ui/icon";
 import { ThemeSegmented } from "@/ui/theme";
-import { menuLinks, type Who, whoLine } from "./account-menu-model";
+import { canSignOut, menuLinks, type Who, whoLine } from "./account-menu-model";
 import { SignOutButton } from "./sign-out-button";
 
 // The account menu: a dropdown under the person glyph on a wide screen and a
@@ -201,7 +201,7 @@ export function AccountMenu({
               <ThemeSegmented />
             </div>
 
-            {who.kind === "member" || who.kind === "guest" ? (
+            {canSignOut(who) ? (
               <>
                 <Divider />
                 <div className="flex px-3.5 py-2.5">

@@ -8,6 +8,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   real,
   text,
   timestamp,
@@ -55,6 +56,24 @@ export const worldEvent = pgTable(
     // Temporal half: only events whose validity window is still open.
     index("world_event_validity_idx").on(t.validFrom, t.validTo),
   ],
+);
+
+// When each part of the watch last worked: a sense of one source, and a run of
+// the matcher. "Found nothing" and "did not look" leave the same empty
+// `world_event`, so an all-clear cannot be read off the events; it is read off
+// this. Only successes are written: a row that is old, or missing, means the
+// thing has not been checked.
+export const watchCheck = pgTable(
+  "watch_check",
+  {
+    // What was asked: "open-meteo", a feed by its id, "georoad", or "match".
+    source: text("source").notNull(),
+    // The region's slug, for a source that is asked region by region. Empty for
+    // the source as a whole.
+    region: text("region").notNull().default(""),
+    succeededAt: timestamp("succeeded_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.source, t.region] })],
 );
 
 // One watch per trip; `trip_id` is the primary key rather than a synthetic id.
@@ -139,6 +158,9 @@ export const eventMatch = pgTable(
     // than in a NOT EXISTS that another transaction can race.
     uniqueIndex("event_match_event_node_idx").on(t.eventId, t.nodeId),
     index("event_match_trip_id_idx").on(t.tripId),
+    // The unique index leads with the event, so it cannot find a stop's matches,
+    // which every deleted stop has to.
+    index("event_match_node_id_idx").on(t.nodeId),
     // The judge queue drains rows that matched but haven't been judged yet;
     // partial, because judged rows are the ones that accumulate.
     index("event_match_unjudged_idx")
@@ -200,6 +222,7 @@ export const intervention = pgTable(
   (t) => [
     index("intervention_trip_id_idx").on(t.tripId),
     index("intervention_event_id_idx").on(t.eventId),
+    index("intervention_patch_id_idx").on(t.patchId),
     // The hourly sweep marks un-actioned interventions `ignored`.
     index("intervention_outcome_idx").on(t.outcome, t.sentAt),
     // One interrupt per event per trip, ever. The same rain over two stops is
