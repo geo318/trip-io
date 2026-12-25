@@ -6,6 +6,7 @@ import {
   estimate,
   mealPrice,
   roomPrice,
+  roomsFor,
   ticketPrice,
 } from "../costs.ts";
 import { dayKey, type TripDoc, type TripHeader } from "../document.ts";
@@ -135,6 +136,11 @@ export type GenerateDeps = {
   stations?: Candidate[];
   /** Places the traveller visits on their other trips: a new trip goes somewhere new where it can. */
   seen?: ReadonlySet<string>;
+  /**
+   * What a night costs the whole party at the places that said, about when the
+   * trip is (stay-rates.ts). The others are at their kind's usual price.
+   */
+  asked?: ReadonlyMap<string, number>;
 };
 
 export type GenerateResult =
@@ -265,7 +271,8 @@ export function candidateRefs(candidates: readonly Candidate[]) {
 }
 
 /** What the model is told a candidate costs, or nothing when it is free. */
-const priced = (p: Candidate): { eur?: number } => {
+const priced = (p: Candidate, askedARoom?: number): { eur?: number } => {
+  if (askedARoom !== undefined) return { eur: Math.round(askedARoom) };
   const { usual } =
     p.group === "lodging"
       ? roomPrice(p.category)
@@ -366,6 +373,11 @@ export async function generate(
     ...stations.map((s) => [s.id, s] as const),
   ]);
   const header = tripHeader(c);
+  const asked = deps.asked ?? new Map<string, number>();
+  /** The same, for one of the party's rooms. */
+  const askedARoom = new Map(
+    [...asked].map(([id, night]) => [id, night / roomsFor(c.party)] as const),
+  );
   const categories = new Map([...known].map(([id, p]) => [id, p.category]));
 
   /** A plan's day, by its date. */
@@ -463,7 +475,7 @@ export async function generate(
     ]);
     return {
       doc,
-      cost: estimate(doc, categories),
+      cost: estimate(doc, categories, undefined, (id) => asked.get(id)),
       warnings: violations.filter((v) => v.severity === "warning"),
       // Soft: a day the catalogue cannot fill with what the traveller enjoys
       // is still a day. Asked about once, of the model; never a
@@ -518,6 +530,7 @@ export async function generate(
         places,
         c.party.adults,
         tried,
+        askedARoom,
       );
       if (!next) break;
       tried.add(next.key);
@@ -649,7 +662,7 @@ export async function generate(
       ...(required.has(p.id) ? { mustSee: true as const } : {}),
       ...(p.guides ? { guides: p.guides } : {}),
       ...(seen.has(p.id) ? { seen: true as const } : {}),
-      ...priced(p),
+      ...priced(p, askedARoom.get(p.id)),
     })),
     days: Array.from({ length: c.days }, (_, i) => {
       const date = addDays(c.startDate, i);

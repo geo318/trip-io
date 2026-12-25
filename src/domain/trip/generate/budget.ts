@@ -36,6 +36,8 @@ export function savings(
   places: ReadonlyMap<string, Candidate>,
   adults: number,
   refused: ReadonlySet<string> = new Set(),
+  /** What a room really costs for a night at the places that said (stay-rates.ts). */
+  asked: ReadonlyMap<string, number> = new Map(),
 ): Saving[] {
   const eatenAt = new Set(
     plan.days.flatMap((d) => d.stops.map((s) => s.placeId)),
@@ -65,7 +67,13 @@ export function savings(
   const out: Saving[] = [];
 
   const beds = candidates.filter((p) => p.group === "lodging");
-  const room = (p: Candidate) => roomPrice(p.category).usual;
+  const usualRoom = (p: Candidate) => roomPrice(p.category).usual;
+  const room = (p: Candidate) => asked.get(p.id) ?? usualRoom(p);
+  // A real price against a usual one says little: a hotel asking more than
+  // hotels usually do is no reason to take the one next door that nobody has
+  // asked. Such a bed has to be of a cheaper kind as well.
+  const trulyCheaper = (was: Candidate, p: Candidate) =>
+    asked.has(was.id) === asked.has(p.id) || usualRoom(p) < usualRoom(was);
   for (const id of new Set(plan.days.map((d) => d.stayId))) {
     const was = id ? places.get(id) : undefined;
     if (!was) continue;
@@ -76,7 +84,7 @@ export function savings(
       BED_WITHIN_M,
       beds,
       room,
-      (p) => !refused.has(key(p)),
+      (p) => !refused.has(key(p)) && trulyCheaper(was, p),
     );
     if (!now) continue;
     const nights = plan.days.filter((d) => d.stayId === was.id).length;

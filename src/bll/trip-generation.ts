@@ -56,6 +56,7 @@ import type { Violation } from "../domain/trip/validate.ts";
 import { composeWithOpenAI } from "../infra/openai-composer.ts";
 import { type RatingDeps, ratedInArea } from "./ratings.ts";
 import { computeRoute, type RouteLimits } from "./route.ts";
+import { nightlyPrices, type StayRateDeps } from "./stay-rates.ts";
 import {
   type AppendFailure,
   addAllOps,
@@ -291,6 +292,8 @@ export type PlanOptions = {
   routeLimits?: RouteLimits;
   /** What travellers rate the places in each destination. Without it nothing is rated. */
   ratings?: RatingDeps;
+  /** What hotels ask. Without it every bed is at the usual price of its kind. */
+  stayRates?: StayRateDeps;
   /** Where plans are kept between requests; the shared plan cache unless told otherwise. */
   cache?: PlanCache;
   /** Places the traveller visits on their other trips. */
@@ -310,6 +313,7 @@ export async function planTrip(
     roads,
     routeLimits,
     ratings,
+    stayRates,
     cache = planCache,
     seen,
   }: PlanOptions = {},
@@ -344,6 +348,9 @@ export async function planTrip(
         })
       : [],
   ]);
+  const asked = stayRates
+    ? await nightlyPrices(candidates, wanted, userId, stayRates)
+    : undefined;
   const result = await generate(wanted, {
     compose,
     cache,
@@ -353,6 +360,7 @@ export async function planTrip(
     newId: randomUUID,
     describeHours,
     seen,
+    asked,
   });
   return { possible: true, candidates, stations, result };
 }
