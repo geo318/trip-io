@@ -50,7 +50,9 @@ export type StayRates = {
     | { ok: true; hotels: Listing[]; complete: boolean }
     | { ok: false; reason: EnrichFailure }
   >;
-  /** The cheapest way to put the party up in each of these. */
+  /** The most hotels one call to `rates` may ask about: a call is what is counted. */
+  perCall: number;
+  /** The cheapest way to put the party up in each of these, in one call. */
   rates(ids: readonly string[], stay: StayQuery): Promise<RatesOutcome>;
 };
 

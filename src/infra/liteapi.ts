@@ -207,30 +207,28 @@ export function liteApi(options: {
       };
     },
 
+    perCall: HOTELS_PER_CALL,
+
     async rates(ids, stay) {
-      const totals = new Map<string, number>();
-      for (let i = 0; i < ids.length; i += HOTELS_PER_CALL) {
-        const reply = await call("/hotels/rates", RATES_TIMEOUT_MS, {
-          hotelIds: ids.slice(i, i + HOTELS_PER_CALL),
-          checkin: stay.checkIn,
-          checkout: addDays(stay.checkIn, stay.nights),
-          occupancies: stay.rooms.map((r) => ({
-            adults: r.adults,
-            children: r.childAges,
-          })),
-          currency: CURRENCY,
-          guestNationality: GUEST_NATIONALITY,
-          maxRatesPerHotel: RATES_PER_HOTEL,
-          timeout: RATES_TIMEOUT_S,
-        });
-        if (!reply.ok) return reply;
-        try {
-          for (const [id, eur] of toTotals(reply.body)) totals.set(id, eur);
-        } catch {
-          return { ok: false, reason: "malformed" };
-        }
+      const reply = await call("/hotels/rates", RATES_TIMEOUT_MS, {
+        hotelIds: ids,
+        checkin: stay.checkIn,
+        checkout: addDays(stay.checkIn, stay.nights),
+        occupancies: stay.rooms.map((r) => ({
+          adults: r.adults,
+          children: r.childAges,
+        })),
+        currency: CURRENCY,
+        guestNationality: GUEST_NATIONALITY,
+        maxRatesPerHotel: RATES_PER_HOTEL,
+        timeout: RATES_TIMEOUT_S,
+      });
+      if (!reply.ok) return reply;
+      try {
+        return { ok: true, totals: toTotals(reply.body) };
+      } catch {
+        return { ok: false, reason: "malformed" };
       }
-      return { ok: true, totals };
     },
   };
 }

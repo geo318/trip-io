@@ -62,6 +62,7 @@ function world(
     provider: "p",
     configured: true,
     test: false,
+    perCall: 100,
     near: async () => {
       calls.push("near");
       return {
@@ -206,6 +207,27 @@ describe("what beds cost, to plan by", () => {
     );
     assert.equal(w.asked[0].nights, 1);
     assert.equal(w.asked[0].rooms.length, 2);
+  });
+
+  test("every call is counted: the ceiling stops the second of two", async () => {
+    const w = world(
+      {
+        perCall: 1,
+        near: async () => ({
+          ok: true,
+          complete: true,
+          hotels: [fabrika, village].map((b) => ({
+            id: `lp-${b.name}`,
+            names: [b.name],
+            lonLat: b.lonLat,
+          })),
+        }),
+      },
+      // The listing, and one of the two hotels.
+      { perDay: 2 },
+    );
+    assert.equal((await nightlyPrices(candidates, c, "u", w.deps)).size, 1);
+    assert.deepEqual(w.calls, ["rates"]);
   });
 
   test("a test account's prices plan nobody's trip", async () => {

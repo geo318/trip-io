@@ -177,23 +177,28 @@ async function totalsFor(
     if (eur === undefined) unasked.push(id);
     else if (eur !== null) totals.set(id, eur);
   }
-  if (unasked.length === 0 || !(await mayAsk(userId, deps))) return totals;
-
-  const answer = await deps.provider.rates(unasked, stay);
-  if (!answer.ok) {
-    logged("rates", answer.reason);
-    return totals;
+  // Each call is counted before it is made, and what one brought back stays
+  // when the next is refused.
+  const { perCall } = deps.provider;
+  for (let i = 0; i < unasked.length; i += perCall) {
+    if (!(await mayAsk(userId, deps))) break;
+    const batch = unasked.slice(i, i + perCall);
+    const answer = await deps.provider.rates(batch, stay);
+    if (!answer.ok) {
+      logged("rates", answer.reason);
+      break;
+    }
+    for (const [id, eur] of answer.totals) totals.set(id, eur);
+    // No room is an answer too, and is not asked for again until it is old.
+    await deps.kept
+      ?.set(
+        new Map(
+          batch.map((id) => [rateKey(id, stay), answer.totals.get(id) ?? null]),
+        ),
+        deps.ttlSeconds,
+      )
+      .catch(() => {});
   }
-  for (const [id, eur] of answer.totals) totals.set(id, eur);
-  // No room is an answer too, and is not asked for again until it is old.
-  await deps.kept
-    ?.set(
-      new Map(
-        unasked.map((id) => [rateKey(id, stay), answer.totals.get(id) ?? null]),
-      ),
-      deps.ttlSeconds,
-    )
-    .catch(() => {});
   return totals;
 }
 
