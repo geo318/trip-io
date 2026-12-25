@@ -81,6 +81,11 @@ To switch it on:
 4. `npm run trigger:dev` registers the tasks against the development environment and keeps them
    running locally; `npm run trigger:deploy` publishes them.
 
+A merge to main deploys the app and applies its database migrations (`vercel-build` in
+`package.json`): a production build runs them first, and one that fails stops the deploy. Previews
+do not run them, because they use the production database. The Trigger.dev tasks are not part of
+that: run `npm run trigger:deploy` after a change under `src/trigger`.
+
 Four tasks are exported. `watch-pipeline` is the hourly schedule — sense, match, drain, then the
 outcomes sweep — and
 `morning-briefing` runs `briefing` then `drain` at 07:30 Asia/Tbilisi, written in Tbilisi's zone
