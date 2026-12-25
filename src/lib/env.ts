@@ -79,6 +79,14 @@ export const env = createEnv({
      */
     GOOGLE_PLACES_CONTENT_TTL_S: z.coerce.number().int().min(0).optional(),
     /**
+     * Nuitée's LiteAPI key (src/infra/liteapi.ts), for what hotels ask on a
+     * trip's dates. Server-only. One that starts `sand_` is a test key, and its
+     * prices are shown as test prices. Unset, beds are at their usual price.
+     */
+    LITEAPI_KEY: z.string().min(1).optional(),
+    /** Calls to it, everyone together, per day (src/bll/stay-rates.ts). Unset, 500. */
+    LITEAPI_GLOBAL_PER_DAY: z.coerce.number().int().positive().optional(),
+    /**
      * The operator panel's login (src/app/admin). One username and password,
      * compared in constant time; there is no account behind them. Unset, the
      * panel stays shut and says so. Choose a long password: it is the only
