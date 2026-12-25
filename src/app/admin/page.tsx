@@ -16,10 +16,15 @@ export default async function AdminHome() {
     ["Trips", t.trips, `${t.tripsLive} live · ${t.tripsUpcoming} upcoming`],
     [
       "Watch passes",
-      t.passesFree + t.passesPaid,
-      `${t.passesPaid} paid · ${t.passesFree} free`,
+      t.passesFree + t.passesPaid + t.passesDemo,
+      `${t.passesPaid} paid · ${t.passesDemo} demo · ${t.passesFree} free`,
     ],
-    ["Revenue", t.revenueCents / 100, "all passes, as recorded"],
+    [
+      "Revenue",
+      t.revenueCents / 100,
+      "passes charged for; partners report theirs",
+    ],
+    ["Partner clicks", t.partnerClicks, "insurance, cars, tours, data"],
     ["Saved places", t.savedPlaces],
     ["Devices", t.devices, "registered for push"],
     ["Articles fetched", t.articles],
@@ -117,6 +122,7 @@ export default async function AdminHome() {
         <Mix title="Sign-in methods" rows={m.providers} />
         <Mix title="Trip pace" rows={m.pace} />
         <Mix title="Watch passes" rows={m.passProviders} />
+        <Mix title="Partner clicks" rows={m.partnerClicks} />
         <Mix title="Alert outcomes" rows={m.outcomes} />
         <Mix title="Event kinds" rows={m.eventKinds} />
         <Mix title="Article status" rows={m.articleStatus} />

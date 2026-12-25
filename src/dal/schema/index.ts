@@ -9,6 +9,7 @@ export * from "./job.ts";
 export * from "./listed.ts";
 export * from "./listing.ts";
 export * from "./ops.ts";
+export * from "./partner.ts";
 export * from "./road.ts";
 export * from "./saved.ts";
 export * from "./source.ts";

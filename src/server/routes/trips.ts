@@ -8,6 +8,7 @@ import { findHome } from "@/bll/home.ts";
 import { planningTurn } from "@/bll/intake.ts";
 import { alertsPage } from "@/bll/interventions.ts";
 import { askLimits, buildLimits, withinLimits } from "@/bll/limits.ts";
+import { followPartner, recordClick } from "@/bll/partners.ts";
 import { GOOGLE_CONTENT_TTL_S } from "@/bll/place-enrichment.ts";
 import { type RatingDeps, ratedInArea, ratingDefaults } from "@/bll/ratings.ts";
 import { searchSights, sightNamed, takeSight } from "@/bll/sight-search.ts";
@@ -47,6 +48,7 @@ import {
   watchSettings as readWatchSettings,
   updateWatchSettings,
 } from "@/bll/watch-settings.ts";
+import { partnerKinds } from "@/domain/billing/partners.ts";
 import { destinations } from "@/domain/catalogue/destinations.ts";
 import { ASK_MAX_CHARS } from "@/domain/trip/ask.ts";
 import { dayKey, tripHeader } from "@/domain/trip/document.ts";
@@ -69,6 +71,7 @@ import { mapboxDirections } from "@/infra/mapbox-directions.ts";
 import { upstashRatings } from "@/infra/upstash.ts";
 import { env } from "@/lib/env.ts";
 import { requireSession, type SessionEnv } from "../auth.ts";
+import { partnerLinks } from "../partners.ts";
 import { stayRates } from "../stay-rates.ts";
 import { routeLimits } from "./route.ts";
 
@@ -722,6 +725,26 @@ export const trips = new Hono<SessionEnv>()
       ? c.json(result, 201)
       : c.json({ error: result.reason }, 409);
   })
+
+  // A partner link on the trip screen, pressed: counted, then sent on. The
+  // address comes from this deployment's settings, never from the request.
+  .get(
+    "/:id/go/:kind",
+    zValidator("param", params.extend({ kind: z.enum(partnerKinds) })),
+    zValidator("query", z.object({ place: z.string().max(60).optional() })),
+    async (c) => {
+      const { id, kind } = c.req.valid("param");
+      const access = await accessTrip(id, c.get("userId"));
+      if (!access.ok) return denied(c, access.reason);
+      const url = await followPartner(
+        { tripId: id, kind, place: c.req.valid("query").place },
+        { links: partnerLinks, record: recordClick },
+      );
+      if (!url) return c.json({ error: "not found" }, 404);
+      c.header("cache-control", "no-store");
+      return c.redirect(url, 302);
+    },
+  )
 
   // "Plan it again": the same stops on new dates, as a new trip.
   .post(
