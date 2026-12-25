@@ -3,10 +3,12 @@ import { Suspense } from "react";
 import { stayQuotes } from "@/bll/stay-rates";
 import { georgiaRoad, type RecordedRoad } from "@/data/georgia-road";
 import { georgiaMapStops, getTrip, type Trip, todayWeather } from "@/data/trip";
+import { extrasFor } from "@/domain/billing/partners";
 import { plural } from "@/domain/plural";
 import { estimate } from "@/domain/trip/costs";
 import { dayKey } from "@/domain/trip/document";
 import { quotedNights, type StayQuote } from "@/domain/trip/stay-rates";
+import { BeforeYouGo } from "@/features/before-you-go";
 import { BudgetCard } from "@/features/budget-card";
 import { type BudgetView, budgetView } from "@/features/budget-model";
 import { DayAccordion, type DayRow } from "@/features/day-accordion";
@@ -28,6 +30,7 @@ import {
   tripStops,
   weatherView,
 } from "@/features/trip-model";
+import { partnerLinks } from "@/server/partners";
 import { stayRates } from "@/server/stay-rates";
 import { Button, ButtonLink } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -77,6 +80,7 @@ function WholeTrip({
   recorded,
   switcher,
   budget,
+  extras,
   days,
   actions,
 }: {
@@ -90,6 +94,7 @@ function WholeTrip({
   recorded?: RecordedRoad;
   switcher?: React.ReactNode;
   budget: React.ReactNode;
+  extras?: React.ReactNode;
   /** The days, each opening in place. */
   days: React.ReactNode;
   actions: React.ReactNode;
@@ -109,6 +114,7 @@ function WholeTrip({
       }
       switcher={switcher}
       budget={budget}
+      extras={extras}
       days={days}
       actions={actions}
     />
@@ -247,6 +253,12 @@ export default async function FullTripPage({
     : (chosen ?? trip.days[trip.currentDay - 1]);
   const stops = focused ? mapStops(focused) : tripStops(trip);
   const today = dayKey(new Date());
+  const extras = extrasFor(
+    screen.doc,
+    new Map(Object.entries(screen.places)),
+    partnerLinks,
+    today,
+  );
   // An open recommendation touches the days its matched stops are on.
   const recommendation = screen.alerts.alerts.find((a) => a.outcome === null);
 
@@ -339,6 +351,15 @@ export default async function FullTripPage({
         <Suspense fallback={<BudgetCard view={cost} />}>
           <PricedCost view={priced} as="card" />
         </Suspense>
+      }
+      extras={
+        extras ? (
+          <BeforeYouGo
+            tripId={trip.id}
+            extras={extras}
+            insured={Boolean(partnerLinks.insurance)}
+          />
+        ) : null
       }
       days={<DayAccordion tripId={trip.id} rows={rows} />}
       actions={
