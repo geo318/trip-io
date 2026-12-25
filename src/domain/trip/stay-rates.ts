@@ -54,6 +54,8 @@ export type StayRates = {
   perCall: number;
   /** The cheapest way to put the party up in each of these, in one call. */
   rates(ids: readonly string[], stay: StayQuery): Promise<RatesOutcome>;
+  /** Where a traveller books this hotel for this stay; null when nowhere is set up. */
+  bookingUrl(id: string, stay: StayQuery): string | null;
 };
 
 /** Somewhere to keep prices for a few hours. Null is "no room", and is kept too. */
@@ -118,6 +120,8 @@ export type StayQuote = Stay & {
   eur: number;
   /** From a provider's test account: shown as such, never as a real price. */
   test?: boolean;
+  /** Where to book it, for this stay and party. Whoever books pays there, not here. */
+  bookUrl?: string;
 };
 
 const DAY_MS = 86_400_000;

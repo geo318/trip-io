@@ -7,7 +7,10 @@ import { liteApi } from "@/infra/liteapi.ts";
 import { upstashRates } from "@/infra/upstash.ts";
 import { env } from "@/lib/env.ts";
 
-const provider = liteApi({ key: env.LITEAPI_KEY });
+const provider = liteApi({
+  key: env.LITEAPI_KEY,
+  bookingSite: env.LITEAPI_BOOKING_SITE,
+});
 
 /**
  * What hotels really ask, from LiteAPI, kept in Redis for a few hours
