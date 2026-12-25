@@ -35,7 +35,12 @@ export default function FullTrip() {
     loadScreen(id),
   );
   // On their own: hotels take seconds to answer, and the trip does not wait.
-  const { data: stays } = useLoad(() => loadStays(id));
+  const { data: stays, refresh: refreshStays } = useLoad(() => loadStays(id));
+  // Together, or a Book link could be for dates the trip no longer has.
+  const refreshAll = () => {
+    refresh();
+    refreshStays();
+  };
   const to = (
     pathname: "/trips/[id]/watch" | "/trips/[id]/versions" | "/trips/[id]/pass",
   ) => router.push({ pathname, params: { id } });
@@ -54,7 +59,7 @@ export default function FullTrip() {
   const places = Object.keys(data.places).length;
 
   return (
-    <Screen refreshing={refreshing} onRefresh={refresh} bottomInset={false}>
+    <Screen refreshing={refreshing} onRefresh={refreshAll} bottomInset={false}>
       {error ? <Notice tone="alert">{error}</Notice> : null}
       <View style={styles.head}>
         <Title>{header.title}</Title>
