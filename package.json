@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "vercel-build": "if [ \"$VERCEL_ENV\" = production ]; then node src/dal/migrate.ts; fi && next build",
     "start": "next start",
     "lint": "biome check",
     "typecheck": "next typegen && tsc --noEmit && pnpm --filter @trip-io/mobile typecheck",
