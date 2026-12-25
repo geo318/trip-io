@@ -1,9 +1,10 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { openBrowserAsync } from "expo-web-browser";
 import { Linking, StyleSheet, View } from "react-native";
 import { baseUrl } from "~/config";
-import { dateRange } from "~/format";
+import { dateRange, dayStamp } from "~/format";
 import { Chevron } from "~/icon";
-import { daysOf, loadScreen } from "~/trip";
+import { daysOf, loadScreen, loadStays } from "~/trip";
 import {
   Body,
   Button,
@@ -33,6 +34,8 @@ export default function FullTrip() {
   const { data, error, loading, refreshing, refresh } = useLoad(() =>
     loadScreen(id),
   );
+  // On their own: hotels take seconds to answer, and the trip does not wait.
+  const { data: stays } = useLoad(() => loadStays(id));
   const to = (
     pathname: "/trips/[id]/watch" | "/trips/[id]/versions" | "/trips/[id]/pass",
   ) => router.push({ pathname, params: { id } });
@@ -117,6 +120,40 @@ export default function FullTrip() {
           ))}
         </Group>
       )}
+
+      {stays && stays.length > 0 ? (
+        <>
+          <Eyebrow>Places to stay</Eyebrow>
+          <Group>
+            {stays.map((stay) => {
+              const { bookUrl } = stay;
+              return (
+                <Line
+                  key={`${stay.placeId}-${stay.checkIn}`}
+                  title={stay.name}
+                  detail={`${dayStamp(stay.checkIn)} · ${stay.nights} ${stay.nights === 1 ? "night" : "nights"} · €${Math.round(stay.eur)}${stay.test ? " (test price)" : ""}`}
+                  trailing={
+                    bookUrl ? (
+                      <Small bold tone="agent">
+                        Book
+                      </Small>
+                    ) : null
+                  }
+                  onPress={
+                    bookUrl ? () => void openBrowserAsync(bookUrl) : undefined
+                  }
+                />
+              );
+            })}
+          </Group>
+          {stays.some((stay) => stay.bookUrl) ? (
+            <Small mini faint>
+              Book opens our booking partner's site, where the final price is
+              shown. trip.io may earn a commission.
+            </Small>
+          ) : null}
+        </>
+      ) : null}
 
       <Group>
         <Line
