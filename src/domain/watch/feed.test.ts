@@ -105,6 +105,12 @@ describe("the source list", () => {
     for (const s of NEWS_SOURCES) assert.ok(s.url.startsWith("https://"), s.id);
   });
 
+  test("Netgazeti's sister paper cannot second its safety reports", () => {
+    const safety = enabledSources("safety").map((s) => s.id);
+    assert.ok(safety.includes("netgazeti"));
+    assert.ok(!safety.includes("batumelebi"));
+  });
+
   test("the English-or-Georgian outlets are read for both detectors", () => {
     assert.ok(enabledSources("safety").length >= 4);
     assert.ok(enabledSources("events").length >= 4);

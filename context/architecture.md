@@ -31,7 +31,7 @@ schema and cron design this section summarizes.
 | Auth | Better Auth | anonymous trip in local state → account created at save → trip claimed; Expo support built in |
 | Map | Mapbox GL JS; roads from the Mapbox Directions API | the browser draws the map; `POST /api/route` asks Mapbox for the road, so the Directions token never reaches the client. Setup, limits and billing in `docs/mapbox.md` |
 | Queue | Postgres table + `SELECT ... FOR UPDATE SKIP LOCKED` | no Redis; cron handlers enqueue, a drain handler claims and processes |
-| Scheduling | Trigger.dev schedules → `/api/cron/*` route handlers | the clock only; Hobby cron runs once/day and rejects finer schedules at deploy time (see Cron topology) |
+| Scheduling | GitHub Actions schedule → `/api/cron/*` route handlers | the clock only; Hobby cron runs once/day and rejects finer schedules at deploy time (see Cron topology) |
 | Email | Resend | daily briefing |
 | Push | expo-notifications + EAS | APNs + FCM; credential setup starts week 1, latency doesn't compress |
 | Telegram | grammY, webhook | manual road-corridor report form (detector #2) |
@@ -83,8 +83,7 @@ entry file changes.
 0 * * * *    /api/cron/sense-news      fetch feeds, store new items, queue reads    built (hourly, in the pipeline task)
 POST         /api/telegram/webhook     road reports → world_event                  built
 0 6 * * 1    /api/cron/rail-reminder   Monday message to operators                  built
-0 * * * *    /api/cron/sense-roads     Roads Department notices → queued reads      built (hourly, in the pipeline task)
-0 * * * *    /api/cron/road-proposals  tell operators what the model proposed       built (hourly, in the pipeline task)
+0 * * * *    /api/cron/sense-roads     Roads Department notices → queued reads → world_event  built (hourly, in the pipeline task)
 0 * * * *    /api/cron/outcomes        mark un-actioned interventions `ignored`     built
 0 4 1 * *    /api/cron/tripadvisor-lists  read every listed destination's Tripadvisor lists again  built (monthly, its own task)
 ```
@@ -93,16 +92,17 @@ The five built cron handlers are written and behind `CRON_SECRET`; the Telegram 
 Telegram's own secret-token header instead. They are **not on Vercel cron**:
 Hobby runs once per day and rejects a sub-daily expression at deploy time — a `vercel.json` carrying
 these schedules fails the build outright, which is what happened when Phase 3 first tried to ship
-one. The clock is Trigger.dev instead (`src/trigger/watch-pipeline.ts`), one hourly task calling the
-sense/match/drain/outcomes handlers in order over HTTP: free at that cadence against $20/mo for Vercel
-Pro, and hourly is what the design calls for while the finer schedules below are throughput settings
-for scale. Trigger.dev is the clock only — the work, the queue and the drain stay here.
+one. The clock is GitHub Actions instead (`.github/workflows/watch.yml`), one hourly run calling the
+sense/match/drain/outcomes handlers in order over HTTP: free on a public repository, with no account
+to add, and hourly is what the design calls for while the finer schedules below are throughput
+settings for scale. It is the clock only — the work, the queue and the drain stay here. The stages
+are in `src/trigger/passes.ts`, shared with the Trigger.dev tasks (`src/trigger/watch-pipeline.ts`)
+that did this before and are not deployed. Run one clock, not both.
 
-A second scheduled task, `morning-briefing`, runs `briefing` then `drain` at 07:30 Asia/Tbilisi. It
-is written in Tbilisi's clock rather than as 03:30 UTC — Georgia keeps no daylight saving, so the
-two agree today, and naming the zone is what keeps them agreeing if that changes. It ends in a
-drain of its own so a briefing posted at 07:30 is sent at 07:30 and not at 08:07, and drains again
-while the last one ran out of time and the task has room for another. Briefing jobs are posted ahead
+The morning pass runs `briefing` then `drain` at 07:17 Tbilisi time, and again an hour later in case
+GitHub dropped the first: a trip-day that has its briefing is skipped. It ends in a drain of its own
+so a briefing is sent when it is posted and not at the next hourly pass, and drains again while the
+last one ran out of time and the run has room for another. Briefing jobs are posted ahead
 of the backlog (`src/domain/queue.ts`), so a night's unread news does not hold them up.
 
 Every stage of a pass runs whatever happened to the ones before it, and the pass fails at the end
@@ -122,8 +122,7 @@ Should Vercel Pro ever be bought for other reasons, this file is the whole chang
 }
 ```
 
-Until a Trigger.dev account exists the handlers are invoked by hand or by `npm run smoke:watch`;
-nothing runs on a timer. `context/running-the-pipeline.md` has the rest of the switch list.
+The workflow does nothing until the repository has its `CRON_SECRET`. `context/running-the-pipeline.md` has the rest of the switch list.
 
 Cron handlers never call the model directly — they enqueue jobs. The drain handler is what makes the
 system survive a spike: claim with `SKIP LOCKED LIMIT n`, track elapsed time, stop cleanly at 200s,
@@ -368,9 +367,14 @@ report about a road is the truth about it — and writes a new one over the corr
 unless the report is a reopening, which writes none. Approved after its window closed, a report is
 `expired`, not published. The matcher runs as soon as a report is published.
 
+The Roads Department's own notices are published too, with nobody in between (`publishNotice`):
+a model places each on a corridor, and a reading that disagrees with the department's status is
+refused. A notice ends only what earlier notices opened, never a person's report, and one read after
+a later notice about the same road is dropped.
+
 Road events match transfers only, by distance or by a transfer's `meta.corridorSlug`, and stay
 matchable for their window rather than the six hours a forecast gets. An operator's report is
-trusted at 0.9 and an approved stranger's at 0.8. The corridors' seasonal-risk notes are not cited
+trusted at 0.9 and an approved stranger's at 0.8, as is a notice. The corridors' seasonal-risk notes are not cited
 anywhere yet: they are seed knowledge, still to be verified.
 
 ## Hard invariants (validator rules, not guidelines)
@@ -496,7 +500,7 @@ no list.
 | # | Detector | Source | Cadence | Build phase | Confidence |
 |---|---|---|---|---|---|
 | 1 | weather-vs-activity | Open-Meteo, commercial tier | hourly | 3 — **built** | high |
-| 2 | road-corridor | Telegram form, anyone, moderated | on submit | 5 — **built** | 0.9 operator / 0.8 approved |
+| 2 | road-corridor | Roads Department notices; Telegram form, anyone, moderated | hourly; on submit | 5 — **built** | 0.9 operator / 0.8 approved or official |
 | 3 | events & festivals | local pages + extraction | 6h | 8 | medium |
 | 4 | protests & safety | Georgian news RSS + extraction | 30 min | 8 | low → gated |
 | 5 | opening-hours | user reports + catalogue drift | on submit | 8 | medium |

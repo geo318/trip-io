@@ -307,10 +307,9 @@ export const isNoticeReporter = (reporterId: string): boolean =>
   reporterId.startsWith("georoad:");
 
 /**
- * How long a proposal stays worth approving, and so how long the event lives if
- * it is. The longest window the manual form offers: the notice rarely says
- * when a restriction ends, and a later "restored" notice, once approved, ends
- * it sooner. A reopening needs no window — it ends events, it does not start one.
+ * How long a notice is taken to hold. The longest window the manual form
+ * offers: the notice rarely says when a restriction ends, and a later
+ * "restored" notice ends it sooner. A reopening needs no window — it ends events, it does not start one.
  */
 export const PROPOSAL_HOURS = 72;
 
@@ -323,7 +322,7 @@ export type Proposal = {
 
 /**
  * Only a claim that lands on a corridor and says something about traffic is
- * worth an operator's tap; everything else (a road we do not watch, a water
+ * worth publishing; everything else (a road we do not watch, a water
  * supply notice) is stored and left alone.
  */
 export function proposalFor(

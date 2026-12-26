@@ -192,18 +192,21 @@ export function reportWindow(
   };
 }
 
-export const reportTrusts = ["operator", "community"] as const;
+export const reportTrusts = ["operator", "community", "official"] as const;
 export type ReportTrust = (typeof reportTrusts)[number];
 
 /**
  * How far to trust it. An operator's own report, and a stranger's report an
  * operator vouched for, are both above the interrupt floor (0.7) — a detector
  * that graduates can then act on either — but they are not the same claim, and
- * the number says so.
+ * the number says so. `official` is the Roads Department's own notice: the
+ * facts are theirs, but a model placed it on the corridor and nobody looked, so
+ * it is trusted no further than a vouched-for report.
  */
 export const CONFIDENCE: Record<ReportTrust, number> = {
   operator: 0.9,
   community: 0.8,
+  official: 0.8,
 };
 
 /**
@@ -215,6 +218,8 @@ export function roadEventDraft(input: {
   trust: ReportTrust;
   window: { validFrom: string; validTo: string };
   reportedAt: string;
+  /** The notice itself, for a report that came from one. */
+  url?: string;
 }): EventDraft | null {
   const { report } = input;
   if (report.condition === "reopened") return null;
@@ -233,6 +238,7 @@ export function roadEventDraft(input: {
       summary: describeReport(report),
       reportedAt: input.reportedAt,
       trust: input.trust,
+      ...(input.url ? { url: input.url } : {}),
     },
   };
 }

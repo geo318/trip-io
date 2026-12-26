@@ -13,6 +13,7 @@ import {
   describeReport,
   describeStored,
   onApproval,
+  type ReportTrust,
   ROAD_SOURCE,
   type RoadReportInput,
   reportWindow,
@@ -124,7 +125,7 @@ describe("the window", () => {
 });
 
 describe("the event", () => {
-  const draft = (trust: "operator" | "community", report = closure) =>
+  const draft = (trust: ReportTrust, report = closure) =>
     roadEventDraft({
       report,
       trust,
@@ -145,6 +146,20 @@ describe("the event", () => {
     assert.equal(draft("community")?.confidence, CONFIDENCE.community);
     assert.ok(CONFIDENCE.community >= 0.7);
     assert.ok(CONFIDENCE.operator > CONFIDENCE.community);
+  });
+
+  test("a notice read by a model says so, links to itself, and is trusted less than an operator", () => {
+    const event = roadEventDraft({
+      report: closure,
+      trust: "official",
+      window: reportWindow(closure.duration, MORNING),
+      reportedAt: MORNING.toISOString(),
+      url: "https://georoad.ge/n/1",
+    });
+    assert.equal(event?.payload.trust, "official");
+    assert.equal(event?.payload.url, "https://georoad.ge/n/1");
+    assert.ok(CONFIDENCE.official >= 0.7);
+    assert.ok(CONFIDENCE.official < CONFIDENCE.operator);
   });
 
   test("a reopening writes no event", () => {

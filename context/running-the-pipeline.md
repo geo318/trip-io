@@ -62,9 +62,32 @@ nice-to-have and becomes the thesis. Above 8 and the judge is too talkative to l
 
 It also gates trip generation, which is separately blocked on the 600 curated places.
 
-### 2. A Trigger.dev account — nothing runs on a timer
+### 2. The clock — GitHub Actions needs `CRON_SECRET`
 
-The clock is `src/trigger/watch-pipeline.ts`: one hourly scheduled task that calls the three
+`.github/workflows/watch.yml` runs an hourly pass and a morning one. Each calls the `/api/cron/*`
+handlers in order over HTTP and does none of the work itself. To switch it on:
+
+1. On Vercel, set `CRON_SECRET` (any long random string) and redeploy. Without it the routes answer
+   503.
+2. On GitHub, add the same value as a repository secret: Settings → Secrets and variables → Actions.
+   Without it a run warns and does nothing.
+3. On the Actions tab, enable workflows if GitHub asks (a fork starts with them off), then open
+   "watch" and press "Run workflow" to see one pass now.
+
+Worth knowing:
+
+- **The logs are public**, so they show each stage's name and status and nothing it reported. What a
+  pass did is on `/admin`.
+- GitHub often starts a scheduled run late and sometimes drops one. An hour without a check is
+  covered by the next; the briefing has a second run for that reason.
+- GitHub switches schedules off in a public repository after 60 days without a commit.
+- The weekly rail reminder and the monthly Tripadvisor lists are not on this clock.
+
+#### The Trigger.dev tasks, not deployed
+
+Kept because the code is written and the choice is cheap to reverse. **Never run both clocks.**
+
+`src/trigger/watch-pipeline.ts` has one hourly scheduled task that calls the three
 `/api/cron/*` handlers in order over HTTP. **Trigger.dev is the clock and nothing else** — the work
 stays on Vercel, and the Postgres queue and its drain are untouched.
 
