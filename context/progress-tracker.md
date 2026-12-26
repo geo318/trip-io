@@ -145,6 +145,9 @@ From `docs/implementation-plan.md` §13:
 
 ## Log
 
+- **2026-12-26** — The watch has a clock that needs no new account: GitHub Actions, hourly and in the
+  morning, once `CRON_SECRET` is a repository secret. Roads Department notices publish without an
+  operator. Three more Georgian outlets are read: Batumelebi, Tabula and TravelNews.
 - **2026-12-24** — Planning, budget and variety. A plan is now priced from what is in it
   (`src/domain/trip/costs.ts`, sources in `docs/trip-costs.md`) and fitted to the budget; before, the
   model was handed the figure and nothing checked it. Variety is a rule beyond museums
