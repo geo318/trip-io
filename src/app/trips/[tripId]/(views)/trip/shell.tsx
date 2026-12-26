@@ -33,6 +33,7 @@ export function WholeTripShell({
   map,
   switcher,
   budget,
+  extras,
   days,
   actions,
 }: {
@@ -45,6 +46,8 @@ export function WholeTripShell({
   switcher?: React.ReactNode;
   /** What the trip costs. In the column, not only the figures, which a phone does not show. */
   budget?: React.ReactNode;
+  /** What is left to buy elsewhere before the trip, when there is anything. */
+  extras?: React.ReactNode;
   /** The days, each opening in place. */
   days: React.ReactNode;
   actions: React.ReactNode;
@@ -83,6 +86,7 @@ export function WholeTripShell({
             place into its weather and its stops, and today opens first.
           */}
           {days}
+          {extras}
 
           <div className="flex flex-wrap items-center gap-2.5">{actions}</div>
         </main>

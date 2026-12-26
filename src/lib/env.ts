@@ -93,6 +93,15 @@ export const env = createEnv({
      */
     LITEAPI_BOOKING_SITE: z.url({ protocol: /^https$/ }).optional(),
     /**
+     * Partner links that pay a commission (docs/partner-links.md), each as the
+     * partner or its network gave it. `{place}` in one becomes the town. Unset,
+     * that thing is not offered.
+     */
+    PARTNER_INSURANCE_URL: z.url({ protocol: /^https$/ }).optional(),
+    PARTNER_CAR_URL: z.url({ protocol: /^https$/ }).optional(),
+    PARTNER_TOURS_URL: z.url({ protocol: /^https$/ }).optional(),
+    PARTNER_ESIM_URL: z.url({ protocol: /^https$/ }).optional(),
+    /**
      * The operator panel's login (src/app/admin). One username and password,
      * compared in constant time; there is no account behind them. Unset, the
      * panel stays shut and says so. Choose a long password: it is the only
