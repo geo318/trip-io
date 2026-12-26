@@ -127,8 +127,10 @@ export const NEWS_SOURCES: readonly NewsSource[] = [
  *  - 1TV, BM.ge, Tbilisi City Hall (tbilisi.gov.ge), georgia.travel: no feed at
  *    the usual paths. georgia.travel/events and yolo.ge/en/posters/festivals
  *    are HTML listings; reading them is an HTML adapter, not an RSS one.
- *  - NEA (nea.gov.ge, meteo.gov.ge): reachable, but the warnings page was not
- *    found at /Ge/Warnings, nor any warnings feed on 2026-12-26. The forecast comes from Open-Meteo regardless.
+ *  - NEA, the state weather agency: checked 2026-12-26. nea.gov.ge carries no
+ *    warnings and sends readers to meteo.gov.ge, whose certificate had expired,
+ *    so nothing it says can be verified. No feed was found on either. Ask NEA
+ *    for one; until then the forecast is Open-Meteo's.
  *  - georoad.ge/ka/restriction: the Roads Department's own dated notices, in
  *    Georgian, server-rendered HTML. The road-automation spike's source, not a
  *    news feed (context/phase-8-design.md).
