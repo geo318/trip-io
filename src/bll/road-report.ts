@@ -2,6 +2,7 @@ import {
   decideReport,
   endRoadEvents,
   insertReport,
+  laterNoticePublished,
   lockReport,
   pendingCount,
   pendingReports,
@@ -15,6 +16,7 @@ import {
   MAX_PENDING_PER_REPORTER,
   onApproval,
   type ReportTrust,
+  type RoadCondition,
   type RoadReportInput,
   reportWindow,
   roadEventDraft,
@@ -173,6 +175,71 @@ export async function moderateReport(
   return result;
 }
 
+export type OfficialNotice = {
+  corridorSlug: string;
+  condition: RoadCondition;
+  validFrom: string;
+  validTo: string;
+  reporterId: string;
+  reporterName: string;
+  url: string;
+};
+
+export type NoticeResult =
+  | ({ ok: true } & Published)
+  | { ok: false; reason: "unknown-corridor" | "superseded" };
+
+/**
+ * A Roads Department notice, published with nobody in between: the caller has
+ * already refused any whose text and status disagree. Two limits stand in for
+ * the operator. A notice only ends events that came from notices, so a wrong
+ * "reopened" cannot silence what a person reported from the road; and one that
+ * is read after a later notice about the same road changes nothing.
+ */
+export async function publishNotice(
+  notice: OfficialNotice,
+  now: Date = new Date(),
+): Promise<NoticeResult> {
+  const window = { validFrom: notice.validFrom, validTo: notice.validTo };
+  const result = await withTransaction(async (tx): Promise<NoticeResult> => {
+    if (await laterNoticePublished(tx, notice.corridorSlug, notice.validFrom)) {
+      return { ok: false, reason: "superseded" };
+    }
+    const reportId = await insertReport(tx, {
+      corridorSlug: notice.corridorSlug,
+      condition: notice.condition,
+      hazard: null,
+      ...window,
+      reportedAt: notice.validFrom,
+      reporterId: notice.reporterId,
+      reporterName: notice.reporterName,
+      // There is no chat to answer.
+      chatId: "none",
+    });
+    if (!reportId) return { ok: false, reason: "unknown-corridor" };
+
+    const published = await publish(tx, {
+      reportId,
+      report: {
+        corridorSlug: notice.corridorSlug,
+        condition: notice.condition,
+        hazard: null,
+        duration: "unknown",
+      },
+      window,
+      reportedAt: notice.validFrom,
+      trust: "official",
+      reviewer: notice.reporterId,
+      now,
+      url: notice.url,
+    });
+    return { ok: true, ...published };
+  });
+
+  if (result.ok && result.status === "published") await runMatch();
+  return result;
+}
+
 /** What an operator has waiting. */
 export async function reviewQueue(): Promise<
   (StoredReport & { description: string })[]
@@ -199,6 +266,7 @@ async function publish(
     trust: ReportTrust;
     reviewer: string;
     now: Date;
+    url?: string;
   },
 ): Promise<Published> {
   const { reportId, report, window, now } = input;
@@ -211,13 +279,19 @@ async function publish(
     return { status: "expired", reportId, eventId: null, ended: 0 };
   }
 
-  const ended = await endRoadEvents(tx, report.corridorSlug, now.toISOString());
+  const ended = await endRoadEvents(
+    tx,
+    report.corridorSlug,
+    now.toISOString(),
+    input.trust === "official" ? "official" : "by-anyone",
+  );
 
   const draft = roadEventDraft({
     report,
     trust: input.trust,
     window,
     reportedAt: input.reportedAt,
+    url: input.url,
   });
   const eventId = draft
     ? await publishRoadEvent(tx, draft, {

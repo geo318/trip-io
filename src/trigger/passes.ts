@@ -22,7 +22,6 @@ export const STAGES = [
   // there for the match that follows. Judge jobs ride along; the second drain
   // finishes them.
   "drain",
-  "road-proposals",
   "match",
   "drain",
   "outcomes",

@@ -16,6 +16,7 @@ import { sql } from "drizzle-orm";
 import { JUDGE_JOB } from "../../src/bll/match.ts";
 import {
   moderateReport,
+  publishNotice,
   reviewQueue,
   submitRoadReport,
 } from "../../src/bll/road-report.ts";
@@ -308,6 +309,55 @@ try {
     late?.ok === true && late.status === "expired",
     "recorded as expired, not published",
   );
+
+  // ── 7. The Roads Department's notices, published with nobody in between.
+  const notice = (condition: "closed" | "reopened", hoursAgo: number) =>
+    publishNotice({
+      corridorSlug: ROAD,
+      condition,
+      validFrom: hoursFromNow(-hoursAgo),
+      validTo: hoursFromNow(72 - hoursAgo),
+      reporterId: `georoad:${RUN}-${hoursAgo}`,
+      reporterName: "Roads Department",
+      url: "https://georoad.ge/",
+    });
+  const openNow = async () =>
+    (
+      await db.execute(sql`
+        SELECT payload->>'trust' AS trust FROM world_event
+        WHERE source = 'road-report' AND payload->>'corridor' = ${ROAD}
+          AND valid_to > now() ORDER BY 1
+      `)
+    ).rows.map((r) => r.trust);
+
+  const official = await notice("closed", 3);
+  step("a notice closes the road", official);
+  expect(
+    official.ok && official.status === "published" && official.eventId !== null,
+    "published without an operator",
+  );
+  const stale = await notice("reopened", 5);
+  step("an older notice, read late", stale);
+  expect(
+    !stale.ok && stale.reason === "superseded",
+    "an older notice does not undo a later one",
+  );
+
+  const seen = await submitRoadReport(closure, operator, "operator");
+  if (seen.ok) reports.push(seen.reportId);
+  const secondClosure = await notice("closed", 2);
+  expect(
+    secondClosure.ok &&
+      secondClosure.ended === 0 &&
+      (await openNow()).join() === "official,operator",
+    "a notice leaves an operator's own report standing",
+  );
+  const over = await notice("reopened", 1);
+  step("the department reopens it", over);
+  expect(
+    over.ok && over.ended === 1 && (await openNow()).join() === "operator",
+    "a reopening ends the notice's closure and not the operator's",
+  );
 } finally {
   if (tripId) {
     await db.execute(sql`
@@ -317,11 +367,11 @@ try {
     await db.execute(sql`DELETE FROM trip WHERE id = ${tripId}`);
   }
   const events = await db.execute(sql`
-    SELECT event_id FROM road_report WHERE reporter_id LIKE ${`${RUN}%`}
+    SELECT event_id FROM road_report WHERE reporter_id LIKE ${`%${RUN}%`}
       AND event_id IS NOT NULL
   `);
   await db.execute(
-    sql`DELETE FROM road_report WHERE reporter_id LIKE ${`${RUN}%`}`,
+    sql`DELETE FROM road_report WHERE reporter_id LIKE ${`%${RUN}%`}`,
   );
   for (const r of events.rows) {
     await db.execute(sql`

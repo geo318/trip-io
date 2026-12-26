@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { senseRoadNotices } from "./road-proposals.ts";
+import { senseRoadNotices } from "./road-notices.ts";
 
 describe("senseRoadNotices", () => {
   test("reports an outage of the department's site instead of throwing", async () => {

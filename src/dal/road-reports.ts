@@ -83,13 +83,6 @@ export async function insertReport(
   return (rows.rows[0]?.id as string | undefined) ?? null;
 }
 
-/** A proposal read from a notice, inserted on the default connection. */
-export function insertProposal(
-  row: Parameters<typeof insertReport>[1],
-): Promise<string | null> {
-  return insertReport(db, row);
-}
-
 /** Reports this person has waiting for review that are still worth reviewing. */
 export async function pendingCount(reporterId: string): Promise<number> {
   const rows = await db.execute(sql`
@@ -188,11 +181,14 @@ export async function endRoadEvents(
   conn: Queryable,
   corridorSlug: string,
   at: string,
+  /** `official`: only what the Roads Department's own notices opened. */
+  opened: "by-anyone" | "official" = "by-anyone",
 ): Promise<number> {
   const rows = await conn.execute(sql`
     UPDATE world_event SET valid_to = ${at}::timestamptz
     WHERE source = ${ROAD_SOURCE}
       AND payload->>'corridor' = ${corridorSlug}
+      ${opened === "official" ? sql`AND payload->>'trust' = 'official'` : sql``}
       AND valid_from <= ${at}::timestamptz
       AND (valid_to IS NULL OR valid_to > ${at}::timestamptz)
     RETURNING id
@@ -201,28 +197,24 @@ export async function endRoadEvents(
 }
 
 /**
- * Proposals read from the Roads Department's notices that the operators have
- * not been told about yet. The reporter id says where they came from
- * (`isNoticeReporter`); a person's report never waits here, because a person
- * is in a chat and is answered there.
+ * Whether a later notice about this corridor is already published. Holds the
+ * corridor until the transaction ends, so two notices read at the same moment
+ * are decided one after the other.
  */
-export async function unnotifiedProposals(limit = 20): Promise<StoredReport[]> {
-  const rows = await db.execute(sql`
-    ${SELECT_REPORT}
-    WHERE r.status = 'pending' AND r.notified_at IS NULL
-      AND r.reporter_id LIKE 'georoad:%' AND r.valid_to > now()
-    ORDER BY r.reported_at LIMIT ${limit}
+export async function laterNoticePublished(
+  conn: Queryable,
+  corridorSlug: string,
+  publishedAt: string,
+): Promise<boolean> {
+  await conn.execute(
+    sql`SELECT id FROM corridor WHERE slug = ${corridorSlug} FOR UPDATE`,
+  );
+  const rows = await conn.execute(sql`
+    SELECT 1 FROM road_report r JOIN corridor c ON c.id = r.corridor_id
+    WHERE c.slug = ${corridorSlug} AND r.status = 'published'
+      AND r.reporter_id LIKE 'georoad:%'
+      AND r.valid_from > ${publishedAt}::timestamptz
+    LIMIT 1
   `);
-  return rows.rows.map(toReport);
-}
-
-export async function markNotified(ids: readonly string[]): Promise<void> {
-  if (ids.length === 0) return;
-  await db.execute(sql`
-    UPDATE road_report SET notified_at = now()
-    WHERE id IN (${sql.join(
-      ids.map((i) => sql`${i}::uuid`),
-      sql`, `,
-    )})
-  `);
+  return rows.rows.length > 0;
 }

@@ -4,21 +4,18 @@ import { drain } from "@/bll/drain.ts";
 import { sweepOutcomes } from "@/bll/interventions.ts";
 import { runMatch } from "@/bll/match.ts";
 import { senseNews } from "@/bll/news.ts";
-import { senseRoadNotices } from "@/bll/road-proposals.ts";
+import { senseRoadNotices } from "@/bll/road-notices.ts";
 import { everyRegionFailed, senseWeather } from "@/bll/sense.ts";
 import { scheduleListingRefresh } from "@/bll/tripadvisor-listings.ts";
 import { requireCronSecret } from "../cron.ts";
-import { announceProposals } from "../telegram/proposals.ts";
 import { remindOperators } from "../telegram/reminder.ts";
 
-// The pipeline's clock — once there is one. Each handler returns what it did,
+// The pipeline's clock calls these. Each handler returns what it did,
 // because in Phase 3 the logs are the product: nothing is delivered, so reading
 // these responses is how the system gets watched before it is allowed to speak.
 //
-// Nothing invokes them on a timer yet. Hobby cron runs once a day and rejects a
-// sub-daily schedule at deploy time, so the `vercel.json` that schedules these
-// cannot ship until Vercel Pro is enabled; `context/architecture.md` holds the
-// file to add that day. Until then they are called by hand.
+// GitHub Actions calls them on a timer (.github/workflows/watch.yml): Hobby cron
+// runs once a day and rejects a sub-daily schedule at deploy time.
 //
 // Handlers enqueue; they never call a model. That rule is what keeps a cron
 // invocation inside its ceiling whatever the backlog looks like — see
@@ -49,10 +46,9 @@ export const cron = new Hono()
   // interventions someone answered is the number that flatters us most.
   .get("/outcomes", async (c) => c.json(await sweepOutcomes()))
 
-  // Road automation, assisted: the Roads Department's newest notices, queued to
-  // be read; then, after the drain has read them, tell the operators.
+  // The Roads Department's newest notices, queued to be read. The drain reads
+  // them and publishes what lands on a corridor.
   .get("/sense-roads", async (c) => c.json(await senseRoadNotices()))
-  .get("/road-proposals", async (c) => c.json(await announceProposals()))
 
   // 0 6 * * 1 — Monday 06:00, Tbilisi. Detector #6 is a person; this asks.
   .get("/rail-reminder", async (c) => c.json(await remindOperators()))

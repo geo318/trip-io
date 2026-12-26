@@ -32,7 +32,6 @@ describe("publicCaller", () => {
         "sense-news",
         "sense-roads",
         "drain",
-        "road-proposals",
         "match",
         "drain",
         "outcomes",
