@@ -8,6 +8,9 @@ import { db } from "./client.ts";
 
 const int = (v: unknown): number => Number(v ?? 0);
 
+/** A pass somebody paid for: the demo checkout records a price it never took. */
+const charged = sql`kind = 'paid' AND provider IS DISTINCT FROM 'demo'`;
+
 export type Totals = {
   accounts: number;
   guests: number;
@@ -17,6 +20,10 @@ export type Totals = {
   tripsUpcoming: number;
   passesFree: number;
   passesPaid: number;
+  /** Taken at the stand-in checkout, which charges nobody. */
+  passesDemo: number;
+  /** Presses of partner links; what they earned is in the partners' own reports. */
+  partnerClicks: number;
   revenueCents: number;
   savedPlaces: number;
   devices: number;
@@ -41,8 +48,10 @@ export async function totals(): Promise<Totals> {
       (SELECT count(*) FROM trip WHERE starts_at <= now() AND ends_at >= now()) AS live,
       (SELECT count(*) FROM trip WHERE starts_at > now()) AS upcoming,
       (SELECT count(*) FROM watch_pass WHERE kind = 'free') AS free_passes,
-      (SELECT count(*) FROM watch_pass WHERE kind = 'paid') AS paid_passes,
-      (SELECT COALESCE(sum(amount_cents), 0) FROM watch_pass) AS revenue,
+      (SELECT count(*) FROM watch_pass WHERE ${charged}) AS paid_passes,
+      (SELECT count(*) FROM watch_pass WHERE provider = 'demo') AS demo_passes,
+      (SELECT count(*) FROM partner_click) AS partner_clicks,
+      (SELECT COALESCE(sum(amount_cents), 0) FROM watch_pass WHERE ${charged}) AS revenue,
       (SELECT count(*) FROM saved_place) AS saved,
       (SELECT count(*) FROM device WHERE disabled_at IS NULL) AS devices,
       (SELECT count(*) FROM world_event) AS events,
@@ -66,6 +75,8 @@ export async function totals(): Promise<Totals> {
     tripsUpcoming: int(r.upcoming),
     passesFree: int(r.free_passes),
     passesPaid: int(r.paid_passes),
+    passesDemo: int(r.demo_passes),
+    partnerClicks: int(r.partner_clicks),
     revenueCents: int(r.revenue),
     savedPlaces: int(r.saved),
     devices: int(r.devices),
@@ -153,7 +164,7 @@ export async function funnel(): Promise<Funnel> {
         WHERE NOT COALESCE(u.is_anonymous, false)) AS accounts_with_trip,
       (SELECT count(DISTINCT user_id) FROM watch_pass WHERE user_id IS NOT NULL) AS watched,
       (SELECT count(DISTINCT user_id) FROM watch_pass
-        WHERE kind = 'paid' AND user_id IS NOT NULL) AS paid
+        WHERE ${charged} AND user_id IS NOT NULL) AS paid
   `);
   const r = rows.rows[0] ?? {};
   return {
@@ -172,6 +183,7 @@ export type Mixes = {
   providers: Tally[];
   pace: Tally[];
   passProviders: Tally[];
+  partnerClicks: Tally[];
   outcomes: Tally[];
   eventKinds: Tally[];
   articleStatus: Tally[];
@@ -182,37 +194,49 @@ const tally = (rows: Record<string, unknown>[]): Tally[] =>
 
 /** Small breakdowns for the overview, biggest first. */
 export async function mixes(): Promise<Mixes> {
-  const [providers, pace, passProviders, outcomes, eventKinds, articleStatus] =
-    await Promise.all([
-      db.execute(sql`
+  const [
+    providers,
+    pace,
+    passProviders,
+    partnerClicks,
+    outcomes,
+    eventKinds,
+    articleStatus,
+  ] = await Promise.all([
+    db.execute(sql`
         SELECT provider_id AS label, count(DISTINCT user_id)::int AS n
         FROM account GROUP BY 1 ORDER BY n DESC
       `),
-      db.execute(sql`
+    db.execute(sql`
         SELECT pace AS label, count(*)::int AS n FROM trip GROUP BY 1 ORDER BY n DESC
       `),
-      db.execute(sql`
+    db.execute(sql`
         SELECT COALESCE(provider, 'none') || ' / ' || kind AS label,
                count(*)::int AS n
         FROM watch_pass GROUP BY 1 ORDER BY n DESC
       `),
-      db.execute(sql`
+    db.execute(sql`
+        SELECT kind AS label, count(*)::int AS n FROM partner_click
+        GROUP BY 1 ORDER BY n DESC
+      `),
+    db.execute(sql`
         SELECT COALESCE(outcome::text, 'pending') AS label, count(*)::int AS n
         FROM intervention GROUP BY 1 ORDER BY n DESC
       `),
-      db.execute(sql`
+    db.execute(sql`
         SELECT kind AS label, count(*)::int AS n FROM world_event
         GROUP BY 1 ORDER BY n DESC LIMIT 12
       `),
-      db.execute(sql`
+    db.execute(sql`
         SELECT status::text AS label, count(*)::int AS n FROM source_item
         GROUP BY 1 ORDER BY n DESC
       `),
-    ]);
+  ]);
   return {
     providers: tally(providers.rows),
     pace: tally(pace.rows),
     passProviders: tally(passProviders.rows),
+    partnerClicks: tally(partnerClicks.rows),
     outcomes: tally(outcomes.rows),
     eventKinds: tally(eventKinds.rows),
     articleStatus: tally(articleStatus.rows),
