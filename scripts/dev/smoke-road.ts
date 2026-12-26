@@ -345,14 +345,15 @@ try {
 
   const seen = await submitRoadReport(closure, operator, "operator");
   if (seen.ok) reports.push(seen.reportId);
-  const secondClosure = await notice("closed", 2);
+  // Minutes apart, so both start in the same dedupe bucket.
+  const secondClosure = await notice("closed", 0.02);
   expect(
     secondClosure.ok &&
       secondClosure.ended === 0 &&
       (await openNow()).join() === "official,operator",
     "a notice leaves an operator's own report standing",
   );
-  const over = await notice("reopened", 1);
+  const over = await notice("reopened", 0.01);
   step("the department reopens it", over);
   expect(
     over.ok && over.ended === 1 && (await openNow()).join() === "operator",

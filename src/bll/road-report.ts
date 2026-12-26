@@ -297,7 +297,14 @@ async function publish(
     ? await publishRoadEvent(tx, draft, {
         corridorSlug: report.corridorSlug,
         observedAt: now.toISOString(),
-        dedupeKey: dedupeKey(draft, report.corridorSlug),
+        // A notice and a person's report about the same road, hours apart or
+        // less, stay two events: sharing a key, one would overwrite the other.
+        dedupeKey: dedupeKey(
+          draft,
+          input.trust === "official"
+            ? `${report.corridorSlug}:official`
+            : report.corridorSlug,
+        ),
       })
     : null;
 
