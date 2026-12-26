@@ -1,10 +1,6 @@
 import { logger, schedules, task } from "@trigger.dev/sdk";
-import {
-  type CallStage,
-  drainingFully,
-  runPass,
-  type StageReports,
-} from "./run-stages.ts";
+import { PASS_MAX_S, runHourly, runMorningPass } from "./passes.ts";
+import { type CallStage, runPass } from "./run-stages.ts";
 
 // The watch pipeline's clock, and only the clock.
 //
@@ -20,31 +16,6 @@ import {
 // and is a decision worth making on evidence in Phase 5, not in passing. If it
 // ever is made, `judgeMatch(matchId)` is already a plain function these tasks
 // could call directly — which is what the layering was for.
-
-/**
- * In order. Each one's output is the next one's input — except `outcomes`,
- * which reads nothing the others write and goes last only so an hour's
- * deliveries have had their chance to be answered before it looks.
- */
-const STAGES = [
-  "sense-weather",
-  "sense-news",
-  "sense-roads",
-  // Reads what sense-news stored, so the events it writes are there for the
-  // match that follows. Judge jobs ride along; the second drain finishes them.
-  "drain",
-  "road-proposals",
-  "match",
-  "drain",
-  "outcomes",
-] as const;
-
-/**
- * The morning pass. `briefing` finds the trip-days that have one and posts a
- * job each; `drain` is what actually writes and sends them, because the
- * briefing is a model call and model calls live behind the queue.
- */
-const MORNING = ["briefing", "drain"] as const;
 
 /**
  * Hourly, which is the cadence the design actually calls for: the weather is
@@ -72,47 +43,29 @@ const required = (name: string): string => {
 };
 
 /**
- * One pass of the pipeline. The handlers are a sequence, not three independent
+ * Asks one handler for its stage. The handlers are a sequence, not independent
  * jobs — sense writes the events match joins, match queues the jobs drain runs
- * — so they go in one task rather than three schedules. It also costs one of
- * the free tier's ten schedules instead of three. A stage that fails does not
- * stop the rest; the pass fails at the end (src/trigger/run-stages.ts).
+ * — so a pass goes in one task rather than a schedule each. It also costs one
+ * of the free tier's ten schedules instead of several.
  */
-async function runStages(
-  stages: readonly string[] = STAGES,
-  wrap: (call: CallStage) => CallStage = (call) => call,
-): Promise<StageReports> {
+const call: CallStage = async (stage) => {
   const base = required("APP_URL").replace(/\/$/, "");
-  const secret = required("CRON_SECRET");
+  const response = await fetch(`${base}/api/cron/${stage}`, {
+    headers: { authorization: `Bearer ${required("CRON_SECRET")}` },
+  });
+  return {
+    ok: response.ok,
+    status: response.status,
+    body: await response.json().catch(() => null),
+  };
+};
 
-  return runPass(
-    stages,
-    wrap(async (stage) => {
-      const response = await fetch(`${base}/api/cron/${stage}`, {
-        headers: { authorization: `Bearer ${secret}` },
-      });
-      return {
-        ok: response.ok,
-        status: response.status,
-        body: await response.json().catch(() => null),
-      };
-    }),
-    // In Phase 3 the logs are the product — nothing is delivered, so this run
-    // history is how the system gets watched before it may speak.
-    (stage, body) => logger.info(`cron/${stage}`, { body }),
-  );
-}
+// In Phase 3 the logs are the product — nothing is delivered, so this run
+// history is how the system gets watched before it may speak.
+const log = (stage: string, body: unknown) =>
+  logger.info(`cron/${stage}`, { body });
 
-const MORNING_MAX_S = 600;
-
-/**
- * The morning pass drains until every briefing is written, as far as its own
- * time allows. Ten seconds short of the task's limit, so it ends by itself.
- */
-const runMorning = () =>
-  runStages(MORNING, (call) =>
-    drainingFully(call, { limitMs: (MORNING_MAX_S - 10) * 1000 }),
-  );
+const runMorning = () => runMorningPass(call, log);
 
 /**
  * The same pass, on demand. Useful from the dashboard when you want a cycle now
@@ -122,7 +75,7 @@ const runMorning = () =>
 export const runWatchPipeline = task({
   id: "run-watch-pipeline",
   maxDuration: 600,
-  run: async () => runStages(),
+  run: async () => runHourly(call, log),
 });
 
 /** The clock. */
@@ -132,7 +85,7 @@ export const watchPipeline = schedules.task({
   // Generous: the drain gives itself 200s and the others are quick. This is a
   // ceiling for a hung request, not a budget anything plans against.
   maxDuration: 600,
-  run: async () => runStages(),
+  run: async () => runHourly(call, log),
 });
 
 /**
@@ -147,7 +100,7 @@ export const watchPipeline = schedules.task({
 export const morningBriefing = schedules.task({
   id: "morning-briefing",
   cron: MORNING_CRON,
-  maxDuration: MORNING_MAX_S,
+  maxDuration: PASS_MAX_S,
   run: runMorning,
 });
 
@@ -159,7 +112,7 @@ export const railReminder = schedules.task({
   id: "rail-reminder",
   cron: { pattern: "0 6 * * 1", timezone: "Asia/Tbilisi" },
   maxDuration: 120,
-  run: async () => runStages(["rail-reminder"]),
+  run: async () => runPass(["rail-reminder"], call, log),
 });
 
 /**
@@ -171,12 +124,12 @@ export const tripadvisorLists = schedules.task({
   id: "tripadvisor-lists",
   cron: { pattern: "0 4 1 * *", timezone: "Asia/Tbilisi" },
   maxDuration: 600,
-  run: async () => runStages(["tripadvisor-lists", "drain"]),
+  run: async () => runPass(["tripadvisor-lists", "drain"], call, log),
 });
 
 /** The same pass on demand, for the mornings you want to read before they happen. */
 export const runMorningBriefing = task({
   id: "run-morning-briefing",
-  maxDuration: MORNING_MAX_S,
+  maxDuration: PASS_MAX_S,
   run: runMorning,
 });

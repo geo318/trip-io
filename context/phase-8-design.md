@@ -312,6 +312,16 @@ to know, and re-run on labels written *before* the list. `GOLD` in `scripts/dev/
   no bot token and no operator id.** The Tusheti proposal, which is still live, will be announced
   the first time there is.
 
+### Road notices publish themselves (2026-12-26)
+
+The owner chose to drop the approval: no bot was ever set up, so every proposal waited for nobody. A
+notice the model places on a corridor, and whose text agrees with the department's status, is now a
+road event at once (`publishNotice`), at 0.8 confidence and naming the department and the time. The
+evidence is still the spike's: 10 of 10 placements right on a small set, and half or more missed. So
+expect missed closures before wrong ones, and expect a wrong one eventually. The 72-hour window
+stays, which means a pass closed for the winter by a notice older than that is not shown.
+`road_report.notified_at` is no longer written.
+
 ### Checked in a browser (2026-10-04)
 
 Chrome would not start for want of system libraries; `apt-get download` of `libnspr4`, `libnss3` and

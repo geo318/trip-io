@@ -18,7 +18,7 @@ import { deliverInterrupt, INTERRUPT_JOB } from "./interrupt.ts";
 import { judgeMatch } from "./judge.ts";
 import { JUDGE_JOB } from "./match.ts";
 import { EXTRACT_JOB, extractItem } from "./news.ts";
-import { proposeFromNotice, ROAD_NOTICE_JOB } from "./road-proposals.ts";
+import { ROAD_NOTICE_JOB, readNotice } from "./road-notices.ts";
 import { LISTING_JOB, listingStep } from "./tripadvisor-listings.ts";
 
 // The twenty lines that make the system survive a spike.
@@ -109,7 +109,7 @@ export const handlers: Record<string, Handler> = {
   },
 
   // Posted by the road-notice sense loop, one per new notice from the Roads
-  // Department. A model reads it; an operator approves what it proposes.
+  // Department. A model reads it, and one on a corridor is published.
   [ROAD_NOTICE_JOB]: async (payload) => {
     const p = payload as {
       itemId?: string;
@@ -120,7 +120,7 @@ export const handlers: Record<string, Handler> = {
     if (!p.itemId || !p.noticeId || !p.status || !p.publishedAt) {
       throw new Error("road-notice job is missing its fields");
     }
-    return proposeFromNotice({
+    return readNotice({
       itemId: p.itemId,
       noticeId: p.noticeId,
       status: p.status,
