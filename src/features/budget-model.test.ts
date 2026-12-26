@@ -49,6 +49,15 @@ describe("budgetView", () => {
     assert.match(budgetView(of({})).basis, /not quotes/);
   });
 
+  test("a stay that can be booked says where that happens and who earns", () => {
+    const e = of({ nights: { paid: 5, quoted: 2 } });
+    const stay = { name: "Fabrika", nights: 2, eur: 140 };
+    const view = budgetView(e, [{ ...stay, bookUrl: "https://book.test/1" }]);
+    assert.equal(view.stays[0].bookUrl, "https://book.test/1");
+    assert.match(view.basis, /commission/);
+    assert.doesNotMatch(budgetView(e, [stay]).basis, /commission/);
+  });
+
   test("a test account's prices are never passed off as real", () => {
     const e = of({ nights: { paid: 5, quoted: 2 } });
     const view = budgetView(e, [

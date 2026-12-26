@@ -1,12 +1,16 @@
 import { z } from "zod";
 import type { EnrichFailure } from "../domain/catalogue/enrichment.ts";
 import { addDays } from "../domain/trip/generate/schedule.ts";
-import type { StayRates } from "../domain/trip/stay-rates.ts";
+import type { StayQuery, StayRates } from "../domain/trip/stay-rates.ts";
 
 // Nuitée's LiteAPI (Nuitée Connect), behind the domain's StayRates port: the
 // only file that knows its URL, its parameters or its response shape. The key
 // rides in a header and never in a URL; errors are reduced to a reason before
 // they leave this file. docs/hotel-prices.md has the terms and the choice.
+//
+// Booking happens on the hosted site Nuitée runs under our name: `bookingUrl`
+// opens it at one hotel, for one stay. It takes the payment and looks after the
+// guest; no card and no guest's name comes here.
 //
 // Two calls:
 //   * the hotels around a point, static data, to find which one a catalogue
@@ -114,6 +118,9 @@ export function toTotals(body: unknown): Map<string, number> {
   return totals;
 }
 
+const occupancies = (stay: StayQuery) =>
+  stay.rooms.map((r) => ({ adults: r.adults, children: r.childAges }));
+
 const classify = (status: number): EnrichFailure =>
   status === 401 || status === 403
     ? "auth"
@@ -125,6 +132,8 @@ type Reply = { ok: true; body: unknown } | { ok: false; reason: EnrichFailure };
 
 export function liteApi(options: {
   key: string | undefined;
+  /** The hosted booking site's address. Without one nothing can be booked. */
+  bookingSite?: string;
   fetch?: typeof fetch;
 }): StayRates {
   const { key } = options;
@@ -214,10 +223,7 @@ export function liteApi(options: {
         hotelIds: ids,
         checkin: stay.checkIn,
         checkout: addDays(stay.checkIn, stay.nights),
-        occupancies: stay.rooms.map((r) => ({
-          adults: r.adults,
-          children: r.childAges,
-        })),
+        occupancies: occupancies(stay),
         currency: CURRENCY,
         guestNationality: GUEST_NATIONALITY,
         maxRatesPerHotel: RATES_PER_HOTEL,
@@ -229,6 +235,24 @@ export function liteApi(options: {
       } catch {
         return { ok: false, reason: "malformed" };
       }
+    },
+
+    bookingUrl(id, stay) {
+      if (!options.bookingSite) return null;
+      const url = new URL(
+        `/hotels/${encodeURIComponent(id)}`,
+        options.bookingSite,
+      );
+      url.search = new URLSearchParams({
+        checkin: stay.checkIn,
+        checkout: addDays(stay.checkIn, stay.nights),
+        occupancies: btoa(JSON.stringify(occupancies(stay))),
+        currency: CURRENCY,
+        language: "en",
+        // Which bookings came from a trip, in the provider's reports.
+        clientReference: "trip-io",
+      }).toString();
+      return url.href;
     },
   };
 }

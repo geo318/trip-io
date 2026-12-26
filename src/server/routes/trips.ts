@@ -775,6 +775,26 @@ export const trips = new Hono<SessionEnv>()
     },
   )
 
+  // What the trip's stays ask on its dates, and where to book each: only those
+  // somebody sells. Apart from the screen, because hotels take seconds to answer.
+  .get("/:id/stays", zValidator("param", params), async (c) => {
+    const { id } = c.req.valid("param");
+    const access = await accessTrip(id, c.get("userId"));
+    if (!access.ok) return denied(c, access.reason);
+
+    const screen = await tripScreen(id);
+    if (!screen) return c.json({ error: "not found" as const }, 404);
+    const quotes = await stayQuotes(
+      screen.doc,
+      new Map(Object.entries(screen.places)),
+      c.get("userId"),
+      stayRates,
+    );
+    return c.json({
+      stays: quotes.map((q) => ({ ...q, name: screen.places[q.placeId].name })),
+    });
+  })
+
   // The itinerary for a calendar app. Downloaded, so it carries a file name.
   .get("/:id/itinerary.ics", zValidator("param", params), async (c) => {
     const { id } = c.req.valid("param");

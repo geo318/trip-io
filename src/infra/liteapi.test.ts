@@ -125,3 +125,29 @@ describe("liteapi calls", () => {
     assert.equal(liteApi({ key: undefined }).configured, false);
   });
 });
+
+describe("liteapi booking", () => {
+  test("opens the hosted site at the hotel, on the dates, with the party", () => {
+    const api = liteApi({
+      key: "secret",
+      bookingSite: "https://ours.nuitee.link",
+    });
+    const url = new URL(api.bookingUrl("lp1", stay) ?? "");
+    assert.equal(
+      url.origin + url.pathname,
+      "https://ours.nuitee.link/hotels/lp1",
+    );
+    const query = url.searchParams;
+    assert.equal(query.get("checkin"), "2026-09-30");
+    assert.equal(query.get("checkout"), "2026-10-02");
+    assert.equal(query.get("currency"), "EUR");
+    assert.deepEqual(JSON.parse(atob(query.get("occupancies") ?? "")), [
+      { adults: 2, children: [8] },
+    ]);
+    assert.ok(!url.href.includes("secret"));
+  });
+
+  test("with no site set up nothing can be booked", () => {
+    assert.equal(liteApi({ key: "secret" }).bookingUrl("lp1", stay), null);
+  });
+});

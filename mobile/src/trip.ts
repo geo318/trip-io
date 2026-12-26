@@ -21,6 +21,10 @@ import {
 export const loadScreen = (id: string) =>
   read(client().trips[":id"].screen.$get({ param: { id } }));
 
+/** The stays somebody sells on the trip's dates, each with where to book it. */
+export const loadStays = async (id: string) =>
+  (await read(client().trips[":id"].stays.$get({ param: { id } }))).stays;
+
 export type TripScreen = Awaited<ReturnType<typeof loadScreen>>;
 export type TripNode = TripScreen["doc"]["nodes"][string];
 export type Match = TripScreen["matches"][number];

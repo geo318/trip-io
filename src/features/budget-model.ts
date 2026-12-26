@@ -35,7 +35,7 @@ export type BudgetView = {
   used: number | null;
   parts: { label: string; value: string; detail?: string }[];
   /** What each stay asks on the trip's dates, where somebody sells it. */
-  stays: { label: string; value: string }[];
+  stays: { label: string; value: string; bookUrl?: string }[];
   /** What the figures rest on, in small print. */
   basis: string;
 };
@@ -47,11 +47,21 @@ export type StayPrice = {
   eur: number;
   /** From the price provider's test account. */
   test?: boolean;
+  bookUrl?: string;
 };
 
 const FOR_EVERYONE = "For everyone, flights not included.";
 
-function basisOf({ nights }: Estimate, stays: readonly StayPrice[]): string {
+/** Said wherever something can be booked: travellers are owed it. */
+const BOOKING =
+  "Book opens our booking partner's site, where the final price is shown. trip.io may earn a commission.";
+
+const basisOf = (e: Estimate, stays: readonly StayPrice[]) =>
+  stays.some((s) => s.bookUrl)
+    ? `${pricesFrom(e, stays)} ${BOOKING}`
+    : pricesFrom(e, stays);
+
+function pricesFrom({ nights }: Estimate, stays: readonly StayPrice[]): string {
   if (stays.some((s) => s.test)) {
     return `Hotel prices are test prices, not real ones. The rest is estimated from usual prices in Georgia. ${FOR_EVERYONE}`;
   }
@@ -82,6 +92,7 @@ export function budgetView(
   const stays = prices.map((s) => ({
     label: `${s.name}, ${plural(s.nights, "night")}`,
     value: euros(s.eur),
+    ...(s.bookUrl ? { bookUrl: s.bookUrl } : {}),
   }));
   const basis = basisOf(e, prices);
   if (budget === null) {

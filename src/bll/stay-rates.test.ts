@@ -79,6 +79,7 @@ function world(
         totals: new Map(ids.map((id) => [id, 90 * stay.nights])),
       };
     },
+    bookingUrl: () => null,
     ...over,
   };
   const used = new Map<string, number>();
@@ -172,6 +173,28 @@ describe("what a trip's stays cost", () => {
     });
     await stayQuotes(doc, places, "u", w.deps);
     assert.equal(w.rows.size, 0);
+  });
+
+  test("a price can be booked for the dates and rooms it was asked for", async () => {
+    const seen: [string, StayQuery][] = [];
+    const { deps } = world({
+      bookingUrl: (id, stay) => {
+        seen.push([id, stay]);
+        return `https://book.test/${id}`;
+      },
+    });
+    const [quote] = await stayQuotes(doc, places, null, deps);
+    assert.equal(quote.bookUrl, "https://book.test/lp1");
+    assert.deepEqual(seen, [
+      [
+        "lp1",
+        {
+          checkIn: "2026-09-14",
+          nights: quote.nights,
+          rooms: [{ adults: 2, childAges: [] }],
+        },
+      ],
+    ]);
   });
 
   test("a test account's price says so", async () => {

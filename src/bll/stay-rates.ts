@@ -232,8 +232,18 @@ export async function stayQuotes(
           await totalsFor([id], { checkIn, nights, rooms }, userId, deps)
         ).get(id);
         if (eur === undefined) return [];
+        const bookUrl = deps.provider.bookingUrl(id, {
+          checkIn,
+          nights,
+          rooms,
+        });
         return [
-          { ...stay, eur, ...(deps.provider.test ? { test: true } : {}) },
+          {
+            ...stay,
+            eur,
+            ...(deps.provider.test ? { test: true } : {}),
+            ...(bookUrl ? { bookUrl } : {}),
+          },
         ];
       }),
     );

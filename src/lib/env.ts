@@ -87,6 +87,12 @@ export const env = createEnv({
     /** Calls to it, everyone together, per day (src/bll/stay-rates.ts). Unset, 500. */
     LITEAPI_GLOBAL_PER_DAY: z.coerce.number().int().positive().optional(),
     /**
+     * The booking site Nuitée hosts for the account, e.g.
+     * https://yourname.nuitee.link: where "Book" opens. Unset, nothing is
+     * bookable. A test site for a test key, a live one for a live key.
+     */
+    LITEAPI_BOOKING_SITE: z.url({ protocol: /^https$/ }).optional(),
+    /**
      * The operator panel's login (src/app/admin). One username and password,
      * compared in constant time; there is no account behind them. Unset, the
      * panel stays shut and says so. Choose a long password: it is the only

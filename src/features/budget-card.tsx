@@ -58,6 +58,19 @@ export function BudgetCard({ view }: { view: BudgetView }) {
               <dd>
                 <Num className="font-semibold">{stay.value}</Num>
               </dd>
+              {stay.bookUrl ? (
+                <dd>
+                  <a
+                    href={stay.bookUrl}
+                    target="_blank"
+                    rel="noopener noreferrer sponsored"
+                    aria-label={`Book ${stay.label}`}
+                    className="font-medium text-agent hover:text-agent-hover"
+                  >
+                    Book
+                  </a>
+                </dd>
+              ) : null}
             </div>
           ))}
         </dl>
