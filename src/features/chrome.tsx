@@ -136,6 +136,7 @@ export function TopBar({
         <nav className="ml-3.5 flex items-center gap-5">
           {[
             { label: "Trips", href: "/" },
+            { label: "Routes", href: "/routes" },
             { label: "Explore", href: "/explore" },
             { label: "Saved", href: "/saved" },
           ].map((item) => (

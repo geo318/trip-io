@@ -13,7 +13,7 @@ export function SiteFrame({
   children,
 }: {
   /** The desktop bar's link that is current, if the page is one of them. */
-  active?: "Trips" | "Explore" | "Saved";
+  active?: "Trips" | "Routes" | "Explore" | "Saved";
   /** The phone's tab that is current. */
   tab: "Trips" | "Explore" | "Saved" | "Profile";
   children: React.ReactNode;
