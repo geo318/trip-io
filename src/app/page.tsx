@@ -6,9 +6,11 @@ import { myTrips, type TripListRow, tripScreen } from "@/bll/trip-screen";
 import { passesHeldBy } from "@/bll/watch-pass";
 import { georgiaRoad } from "@/data/georgia-road";
 import { georgia, georgiaMapStops } from "@/data/trip";
+import { guides } from "@/domain/guides";
 import { dayKey } from "@/domain/trip/document";
 import { HomePlan } from "@/features/home-plan";
 import { PageColumn } from "@/features/page-column";
+import { GuideGrid } from "@/features/route-guide";
 import { SiteFrame } from "@/features/site-frame";
 import { SurveyCard } from "@/features/survey-card";
 import { type Hero, TripHero } from "@/features/trip-hero";
@@ -132,6 +134,10 @@ export default async function TripsHome({ searchParams }: PageProps<"/">) {
             <Welcome />
             <HomePlan hasTrips={false} />
             <section className="flex flex-col gap-3">
+              <SectionRule>Popular routes</SectionRule>
+              <GuideGrid guides={guides.slice(0, 3)} />
+            </section>
+            <section className="flex flex-col gap-3">
               <SectionRule>An example trip</SectionRule>
               <TripHero
                 hero={{
@@ -157,7 +163,13 @@ export default async function TripsHome({ searchParams }: PageProps<"/">) {
           </>
         )}
 
-        <div className="flex justify-center pt-2">
+        <div className="flex flex-wrap justify-center gap-x-6 gap-y-3 pt-2">
+          <Link
+            href="/routes"
+            className="touch-target text-small font-medium text-agent"
+          >
+            Routes through Georgia, day by day
+          </Link>
           <Link
             href="/plans"
             className="touch-target text-small font-medium text-agent"
